@@ -6,9 +6,13 @@
 dueño/instalador con permisos de DDL. Ejecuta el comando documentado en
 [PostgreSQL y JDBC](../README.md#instalación-comercial-y-rol-aplicativo).
 El orden es `V001 → V004 → V002 → V100 … V112`.
-La cobertura actual de `develop` termina en `V112`. Antes de usar el instalador
-comercial final, incorpora `V113` y `V114` de la rama de transformación comercial
-y actualiza el orden y el registro de versiones.
+La cobertura de este instalador termina en `V112` y su contrato es
+incompatible con el esquema combinado del PR #31.
+`V113__retire_customer_credit_limit.sql` renombra `customer.credit_limit` a
+`customer.legacy_credit_limit` y `V114` agrega `beer_product.image_filename`.
+Antes de usar el instalador comercial final, actualiza `install.psql` y
+`PostgresStartupVerifier` para ambas migraciones y ejecuta la regresión sobre
+el esquema combinado.
 Las migraciones conservan sus transacciones individuales. El registro de las 16 versiones se inserta al
 final, tras completar todas las migraciones. Si se interrumpe la instalación,
 pueden quedar cambios confirmados y la guarda rechazará otra ejecución sobre
@@ -26,9 +30,17 @@ tablas, y ejecuta:
 mvn "-Dlaexclusiva.test.postgres.commercialDeployment=true" "-Dtest=PostgresStartupVerifierIntegrationTest" test
 ```
 
-La prueba crea un rol temporal sin superusuario ni inicio de sesión, activa
-sus permisos con `SET LOCAL ROLE` y revierte el rol y las concesiones al cerrar
-la transacción de prueba.
+El laboratorio de GitHub Actions del PR #30 aprovisiona un clúster efímero
+aparte, aplica `database/deployment/install.psql` como administrador de
+`la_exclusiva_test` y exige que las tres pruebas comerciales se ejecuten sin
+omisiones. Para reproducirlo localmente, usa un clúster de ensayo con
+autenticación por contraseña (SCRAM), una base vacía y el mismo instalador.
+Dos pruebas aíslan los permisos mediante `SET LOCAL ROLE` y rollback.
+El smoke test crea un rol temporal con `LOGIN` y privilegios mínimos,
+comprueba que una contraseña incorrecta es rechazada, conecta directamente
+como ese rol y registra y consulta un cliente en conexiones separadas.
+También comprueba que el rol carece de permiso para eliminar usuarios.
+Al terminar, elimina el cliente de prueba y revoca y elimina el rol temporal.
 
 ## Respaldo y restauración de prueba obligatorios
 

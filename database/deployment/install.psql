@@ -1,8 +1,11 @@
 -- database/deployment/install.psql
 -- Base del instalador comercial para La Exclusiva (PostgreSQL local).
 -- Cobertura actual de develop: hasta V112.
--- Pendiente incorporar V113 y V114 de la rama de transformación comercial
--- antes de usar este script como instalador comercial final.
+-- Incompatible con el esquema combinado del PR #31: V113__retire_customer_credit_limit.sql
+-- renombra customer.credit_limit a customer.legacy_credit_limit y V114 agrega
+-- beer_product.image_filename. Antes de usarlo como instalador comercial final,
+-- actualizar este script y PostgresStartupVerifier para V113/V114 y ejecutar
+-- la regresión sobre el esquema combinado.
 -- No incluye fixtures ni datos de demostracion.
 
 \set ON_ERROR_STOP on

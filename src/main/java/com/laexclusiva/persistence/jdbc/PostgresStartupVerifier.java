@@ -11,6 +11,11 @@ import java.util.Set;
 
 /**
  * Comprueba el contrato PostgreSQL V112 sin modificar la base.
+ * Este contrato es incompatible con el esquema combinado del PR #31:
+ * V113__retire_customer_credit_limit.sql renombra customer.credit_limit a
+ * customer.legacy_credit_limit y V114 agrega beer_product.image_filename.
+ * Antes de usar el instalador comercial final, actualizar install.psql y este
+ * verificador para V113/V114 y ejecutar la regresión sobre el esquema combinado.
  * El PR 1 entrega este verificador explícito. Su uso obligatorio en el arranque
  * queda para el PR 2 (feature/jesus-commercial-startup).
  */

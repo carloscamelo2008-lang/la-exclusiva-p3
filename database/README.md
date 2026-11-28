@@ -43,9 +43,13 @@ psql -X -h localhost -p 5432 -U rol_instalador -d la_exclusiva -f database/deplo
 
 El instalador aplica las 16 migraciones en orden y registra el conjunto en
 `public.schema_migration`. La cobertura actual de `develop` llega hasta
-`V112`. La versión comercial final depende de incorporar `V113` y `V114`
-de la rama de transformación comercial. Consulta [el procedimiento de respaldo
-y actualización](migrations/README.md) antes de intervenir una base existente.
+`V112`. Este contrato es incompatible con el esquema combinado del PR #31.
+`V113__retire_customer_credit_limit.sql` renombra `customer.credit_limit` a
+`customer.legacy_credit_limit` y `V114` agrega `beer_product.image_filename`.
+Antes de usar el instalador comercial final, actualiza `install.psql` y
+`PostgresStartupVerifier` para ambas migraciones y ejecuta la regresión
+sobre el esquema combinado. Consulta [el procedimiento de respaldo y
+actualización](migrations/README.md) antes de intervenir una base existente.
 
 Como administrador PostgreSQL, crea un rol de inicio de sesión dedicado, sin
 superusuario, creación de bases, creación de roles ni membresía en el rol dueño.
@@ -101,8 +105,19 @@ GRANT UPDATE (id) ON public.sale TO la_exclusiva_app;
 `UPDATE (id)` permite el `SELECT … FOR UPDATE` de Ventas. PostgreSQL también
 permite actualizar esa columna con la misma concesión. El repositorio la
 utiliza únicamente para bloquear la fila y serializar los abonos.
-El borrado de `user_account` que implementa el repositorio solo tiene un
-consumidor en la compensación del alta de cuentas demo en memoria.
+Antes de producción, es obligatorio agregar y probar un trigger
+`BEFORE UPDATE OF id ON public.sale` que rechace la operación cuando
+`NEW.id IS DISTINCT FROM OLD.id`. Así se protege la clave primaria sin
+interferir con el bloqueo de los abonos. Este PR registra la mitigación
+pendiente y mantiene el esquema en V112.
+
+La baja operativa de usuarios pasa por `UserManagementService.setActive(..., false)`
+y `UserRepositoryJdbc.update(...)`, que persiste `active = false`. No hay un
+flujo operativo PostgreSQL que invoque `UserRepositoryJdbc.delete()`. El
+método existe por el contrato de `UserRepository` y sus pruebas aisladas.
+La única llamada desde código de aplicación compensa un alta de cuentas demo
+en memoria. En producción el rol aplicativo debe carecer de `DELETE` sobre
+`public.user_account`.
 
 Si el rol ya recibió concesiones más amplias, revoca las sobrantes antes de
 aplicar esta matriz. `GRANT` agrega permisos y deja vigentes los anteriores.
