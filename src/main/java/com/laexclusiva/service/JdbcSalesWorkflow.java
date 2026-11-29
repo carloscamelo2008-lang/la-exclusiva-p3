@@ -24,8 +24,9 @@ import com.laexclusiva.repository.ProductRepository;
 import com.laexclusiva.repository.SaleRepository;
 import com.laexclusiva.repository.SellerRepositoryInterface;
 import com.laexclusiva.repository.StockMovementRepository;
+import com.laexclusiva.time.BusinessTime;
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -55,6 +56,7 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
     private final StockMovementRepository movements;
     private final TransactionBoundary transactions;
     private final CashMovementRepository cashMovements;
+    private final Clock clock;
 
     /**
      * Crea el caso de uso con adaptadores que comparten proveedor y coordinador JDBC.
@@ -65,7 +67,7 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
                              CustomerBalanceAdjuster customerBalances, InventoryStockAdjuster inventory,
                              StockMovementRepository movements, TransactionBoundary transactions) {
         this(products, customers, sellers, sales, payments, debtQuery, customerBalances,
-                inventory, movements, transactions, null);
+                inventory, movements, transactions, null, BusinessTime.systemClock());
     }
 
     /** Variante productiva que añade entradas de caja dentro de la misma transacción de venta y pago. */
@@ -75,9 +77,36 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
                              CustomerBalanceAdjuster customerBalances, InventoryStockAdjuster inventory,
                              StockMovementRepository movements, TransactionBoundary transactions,
                              CashMovementRepository cashMovements) {
+        this(products, customers, sellers, sales, payments, debtQuery, customerBalances, inventory,
+                movements, transactions, cashMovements, BusinessTime.systemClock());
+    }
+
+    /**
+     * Variante con reloj inyectable; su instante se interpreta en la zona comercial.
+     *
+     * @param products catálogo JDBC
+     * @param customers clientes JDBC
+     * @param sellers vendedores JDBC
+     * @param sales repositorio de ventas
+     * @param payments registrador idempotente de pagos
+     * @param debtQuery consulta de deuda de ventas
+     * @param customerBalances ajustador atómico del saldo del cliente
+     * @param inventory ajustador de existencias
+     * @param movements repositorio de movimientos de inventario
+     * @param transactions límite transaccional compartido
+     * @param cashMovements repositorio de caja para pagos asociados
+     * @param clock reloj cuyo instante se convertirá a {@code America/Bogota}
+     * @throws IllegalArgumentException si una dependencia obligatoria es nula
+     */
+    public JdbcSalesWorkflow(ProductRepository products, CustomerRepositoryInterface customers,
+                             SellerRepositoryInterface sellers, SaleRepository sales,
+                             IdempotentSalePaymentAppender payments, CustomerDebtQuery debtQuery,
+                             CustomerBalanceAdjuster customerBalances, InventoryStockAdjuster inventory,
+                             StockMovementRepository movements, TransactionBoundary transactions,
+                             CashMovementRepository cashMovements, Clock clock) {
         if (products == null || customers == null || sellers == null || sales == null || payments == null
                 || debtQuery == null || customerBalances == null || inventory == null || movements == null
-                || transactions == null) {
+                || transactions == null || clock == null) {
             throw new IllegalArgumentException("Todas las dependencias del flujo JDBC son obligatorias.");
         }
         this.products = products;
@@ -92,6 +121,7 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
         this.movements = movements;
         this.transactions = transactions;
         this.cashMovements = cashMovements;
+        this.clock = clock;
     }
 
     /**
@@ -168,7 +198,7 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
             saleLines.add(new SaleLine(product, request.presentation(), request.quantity()));
         }
 
-        Sale sale = new Sale(LocalDateTime.now(), seller, customer, saleLines, initialPayment,
+        Sale sale = new Sale(BusinessTime.now(clock), seller, customer, saleLines, initialPayment,
                 AuthorizationService.operationUserId());
         BigDecimal outstanding = sale.calculateBalance();
         if (customer != null) {
@@ -197,7 +227,8 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
         for (Map.Entry<String, Integer> entry : unitsByProduct.entrySet()) {
             inventory.decreaseStock(entry.getKey(), entry.getValue());
             movements.save(new StockMovement(entry.getKey(), MovementType.EXIT, entry.getValue(),
-                    "Venta " + sale.getId(), LocalDateTime.now(), null, null, AuthorizationService.operationUserId()));
+                    "Venta " + sale.getId(), BusinessTime.now(clock), null, null,
+                    AuthorizationService.operationUserId()));
         }
         if (outstanding.signum() > 0) {
             customerBalances.increaseBalance(customerId, outstanding);

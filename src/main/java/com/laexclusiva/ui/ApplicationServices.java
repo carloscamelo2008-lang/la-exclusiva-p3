@@ -59,6 +59,7 @@ import com.laexclusiva.service.PurchasesModuleFactory.Services;
 import com.laexclusiva.service.SaleService;
 import com.laexclusiva.service.SalesWorkflow;
 import com.laexclusiva.service.SellerService;
+import com.laexclusiva.time.BusinessTime;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.time.Clock;
@@ -160,6 +161,7 @@ public final class ApplicationServices {
     }
 
     private static ApplicationServices inMemory(Map<String, String> environment) {
+        Clock businessClock = BusinessTime.systemClock();
         SellerRepositoryInterface sellerRepository = new SellerRepository();
         SellerService sellers = new SellerService(sellerRepository);
         InMemoryAdministrativeAuditRepository auditRepository = new InMemoryAdministrativeAuditRepository();
@@ -182,7 +184,8 @@ public final class ApplicationServices {
         CustomerService customers = new CustomerService(customerRepository);
         ProductService products = new ProductService(productRepository);
         InventoryService inventory = new InventoryService(products, inventoryRepository, movements);
-        SaleService saleService = new SaleService(saleRepository, products, inventory, customers, sellers).requireAuthenticatedSales();
+        SaleService saleService = new SaleService(saleRepository, products, inventory, customers, sellers,
+                businessClock).requireAuthenticatedSales();
         SalesWorkflow sales = new InMemorySalesWorkflow(saleService, customers);
         var generalDebt = new InMemoryCustomerGeneralDebtWorkflow(customers, sales);
         generalDebtReference.set(generalDebt);
@@ -203,6 +206,7 @@ public final class ApplicationServices {
     }
 
     private static ApplicationServices postgres(DatabaseConfig config, Map<String, String> environment) {
+        Clock businessClock = BusinessTime.systemClock();
         JdbcConnectionProvider provider = new JdbcConnectionProvider(config);
         JdbcTransactionManager transactions = new JdbcTransactionManager(provider);
         CustomerRepositoryJdbc customerRepository = new CustomerRepositoryJdbc(provider);
@@ -213,7 +217,7 @@ public final class ApplicationServices {
         ProductRepositoryJdbc productRepository = new ProductRepositoryJdbc(provider, transactions);
         InventoryRepositoryJdbc inventoryRepository = new InventoryRepositoryJdbc(provider, transactions);
         StockMovementRepositoryJdbc movementRepository = new StockMovementRepositoryJdbc(provider);
-        SaleRepositoryJdbc saleRepository = new SaleRepositoryJdbc(provider, transactions);
+        SaleRepositoryJdbc saleRepository = new SaleRepositoryJdbc(provider, transactions, businessClock);
         CustomerDebtQuery debtQuery = new CustomerDebtQueryJdbc(provider);
         CustomerBalanceAdjusterJdbc customerBalances = new CustomerBalanceAdjusterJdbc(provider);
         InventoryStockAdjusterJdbc inventoryAdjuster = new InventoryStockAdjusterJdbc(provider);
@@ -227,7 +231,7 @@ public final class ApplicationServices {
                 movementRepository, inventoryAdjuster, transactions);
         SalesWorkflow sales = new JdbcSalesWorkflow(productRepository, customerRepository, sellerRepository,
                 saleRepository, saleRepository, debtQuery, customerBalances, inventoryAdjuster,
-                movementRepository, transactions, cashRepository).requireAuthenticatedSales();
+                movementRepository, transactions, cashRepository, businessClock).requireAuthenticatedSales();
         CustomerGeneralDebtWorkflow generalDebt = new CustomerGeneralDebtWorkflowJdbc(customerRepository,
                 debtQuery, customerBalances, generalDebtRepository, cashRepository, transactions);
         CashWorkflow cash = new CashWorkflowJdbc(cashRepository, transactions);
