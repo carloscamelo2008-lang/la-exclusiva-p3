@@ -2,6 +2,9 @@ package com.laexclusiva.persistence.jdbc;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -107,6 +110,59 @@ class IdentityValidationPlanTest {
         assertTrue(validation.contains("\\ir ../../migrations/V114__product_image_reference.sql"));
         assertTrue(validation.contains("ck_beer_product_image_filename"));
         assertTrue(validation.contains("repeat('c', 64) || '.gif'"));
+    }
+
+    @Test
+    void commercialInstallerAppliesAndRegistersTheEighteenMigrationsThroughV114() throws Exception {
+        String installer = Files.readString(Path.of("database/deployment/install.psql")).replace("\r\n", "\n");
+        List<String> expected = List.of(
+                "V001|V001__initial_schema.sql", "V004|V004__purchase_orders.sql",
+                "V002|V002__payment_idempotency.sql", "V100|V100__sale_creation_idempotency.sql",
+                "V101|V101__general_debt_ledger.sql", "V102|V102__cash_ledger.sql",
+                "V103|V103__enforce_sale_request_identity_coherence.sql", "V104|V104__user_security_version.sql",
+                "V105|V105__unique_active_user_seller.sql", "V106|V106__user_account_instance_identity.sql",
+                "V107|V107__customer_collection_preferences.sql", "V108|V108__administrative_audit.sql",
+                "V109|V109__reminder_review_and_delivery_reconciliation.sql",
+                "V110|V110__customer_phone_uniqueness.sql", "V111|V111__customer_credit_limit.sql",
+                "V112|V112__audit_actors_and_payment_methods.sql",
+                "V113|V113__retire_customer_credit_limit.sql", "V114|V114__product_image_reference.sql");
+        Matcher apply = Pattern.compile("^\\\\ir ../migrations/(V[^\\s]+\\.sql)$", Pattern.MULTILINE)
+                .matcher(installer);
+        List<String> applied = applyResults(apply);
+        Matcher register = Pattern.compile("\\('([^']+)', '([^']+)'\\)").matcher(installer);
+        List<String> registered = new java.util.ArrayList<>();
+        while (register.find()) {
+            registered.add(register.group(1) + "|" + register.group(2));
+        }
+        assertTrue(installer.contains("\\set ON_ERROR_STOP on"));
+        assertTrue(installer.contains("esquema public vacío"));
+        List<String> expectedApplied = expected.stream()
+                .map(entry -> entry.substring(entry.indexOf('|') + 1))
+                .toList();
+        assertEquals(expectedApplied, applied);
+        assertEquals(expected, registered);
+    }
+
+    private static List<String> applyResults(Matcher matcher) {
+        List<String> migrations = new java.util.ArrayList<>();
+        while (matcher.find()) {
+            migrations.add(matcher.group(1));
+        }
+        return migrations;
+    }
+
+    @Test
+    void commercialPostgresLabAuthorizationIsScopedToPr31AndRunsV114Scenario() throws Exception {
+        String lab = asset("actions-lab.py");
+        String runner = asset("run-java.sh");
+        String workflow = Files.readString(Path.of(".github/workflows/identity-postgres.yml"));
+        assertTrue(lab.contains("\"feature/commercial-transformation\": \"pr31-commercial\""));
+        assertTrue(lab.contains("payload[\"number\"] != 31"));
+        assertTrue(lab.contains("expected_authorization in (\"pr30-deployment\", \"pr31-commercial\")"));
+        assertTrue(runner.contains("feature/commercial-transformation:pr31-commercial"));
+        assertTrue(runner.contains("== commercial &&"));
+        assertTrue(workflow.contains("github.event.pull_request.number == 31"));
+        assertTrue(workflow.contains("refs/heads/feature/commercial-transformation"));
     }
 
     @Test

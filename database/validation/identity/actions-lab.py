@@ -22,6 +22,8 @@ AUTHORIZED_BRANCHES = {
     "feature/purchases-app-integration": "purchases",
     "feature/smart-reminders-security": "collections",
     "feature/jesus-customers-crud": "pr29-customers",
+    "feature/jesus-db-deployment": "pr30-deployment",
+    "feature/commercial-transformation": "pr31-commercial",
 }
 event = ENV.get("GITHUB_EVENT_NAME")
 branch = ENV.get("GITHUB_HEAD_REF") if event == "pull_request" else ENV.get("GITHUB_REF_NAME")
@@ -38,7 +40,9 @@ if event == "pull_request":
     head = payload["pull_request"]["head"]
     if (head["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]
             or head["ref"] != branch or head["sha"] != ENV["LAB_SOURCE_HEAD"]
-            or (expected_authorization == "pr29-customers" and payload["number"] != 29)):
+            or (expected_authorization == "pr29-customers" and payload["number"] != 29)
+            or (expected_authorization == "pr30-deployment" and payload["number"] != 30)
+            or (expected_authorization == "pr31-commercial" and payload["number"] != 31)):
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
@@ -61,7 +65,7 @@ report = {"source_head": ENV["LAB_SOURCE_HEAD"], "cycles": [], "migrations": {},
 def clean_text(value):
     if secret:
         value = value.replace(secret, "[secret-redacted]")
-    return re.sub(r"\$pbkdf2-sha256\$[^\s<>\"']+", "[hash-redacted]", value)
+    return re.sub(r"(?:\$pbkdf2-sha256\$|SCRAM-SHA-256\$)[^\s<>\"']+", "[hash-redacted]", value)
 
 
 def run(args, check=True, timeout=600):
@@ -147,7 +151,7 @@ def psql(files=(), query=None, check=True):
 
 
 def java_tests(cycle):
-    scenario = "application" if cycle == "application" else "incomplete" if cycle == "incomplete" else "identity"
+    scenario = cycle if cycle in ("application", "incomplete", "commercial") else "identity"
     ENV["LAB_SCENARIO"] = scenario
     ENV["LAB_SOURCE_BRANCH"] = branch
     runner = (LAB / "run-java.sh").read_text(encoding="utf-8")
@@ -174,6 +178,8 @@ def java_tests(cycle):
     assert executed == expected_suites and len(suites) == len(expected_suites), {
         "missing": sorted(expected_suites - executed), "unexpected": sorted(executed - expected_suites)}
     assert all(totals[key] == 0 for key in ("failures", "errors", "skipped")), totals
+    if scenario == "commercial":
+        assert totals["tests"] == 3, "Deben ejecutarse los tres casos del verificador comercial."
     assert code == 0 and "BUILD SUCCESS" in output.stdout
     (EVIDENCE / "surefire-reports").rename(EVIDENCE / (cycle + "-surefire"))
     print(cycle + " Java 17: " + json.dumps(totals), flush=True)
@@ -294,6 +300,11 @@ def main():
     save("incomplete-schema.log", psql(["database/validation/identity/incomplete.psql"]).stdout)
     java_tests("incomplete")
     cleanup()
+    if expected_authorization in ("pr30-deployment", "pr31-commercial"):
+        start("commercial")
+        save("commercial-schema.log", psql(["database/deployment/install.psql"]).stdout)
+        java_tests("commercial")
+        cleanup()
     report["completed"] = True
 
 

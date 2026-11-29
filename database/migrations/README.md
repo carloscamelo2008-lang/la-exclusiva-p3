@@ -1,5 +1,69 @@
 # Despliegue de V110–V114
 
+## Instalación desde cero
+
+`database/deployment/install.psql` requiere un esquema `public` vacío y el rol
+dueño/instalador con permisos de DDL. Ejecuta el comando documentado en
+[PostgreSQL y JDBC](../README.md#instalación-comercial-y-rol-aplicativo).
+El orden conserva las 16 versiones anteriores y agrega V113/V114 después de
+V112: `V001 → V004 → V002 → V100 … V112 → V113 → V114`. El instalador registra
+exactamente las 18 versiones en `public.schema_migration` tras aplicar todas
+las migraciones. `ON_ERROR_STOP` detiene la ejecución ante errores; las
+migraciones tienen transacciones individuales, por lo que un fallo puede dejar
+cambios previos confirmados y sin historial final. Conserva el diagnóstico y
+no repitas el instalador sobre una base parcialmente instalada. Para operar,
+configura el rol aplicativo separado descrito en la guía JDBC.
+
+Para comprobar el instalador con JUnit, prepara una base aislada
+`la_exclusiva_test` con este mismo script, configura `LAEXCLUSIVA_TEST_DB_URL` y
+las variables `LAEXCLUSIVA_DB_USER` y `LAEXCLUSIVA_DB_PASSWORD` con un rol
+instalador de pruebas que pueda crear roles y conceder los permisos sobre las
+tablas, y ejecuta:
+
+```powershell
+mvn "-Dlaexclusiva.test.postgres.commercialDeployment=true" "-Dtest=PostgresStartupVerifierIntegrationTest" test
+```
+
+El laboratorio de GitHub Actions de PR #30 y el escenario comercial autorizado
+del PR #31 aprovisionan clústeres efímeros aislados, aplican el instalador y
+exigen que las tres pruebas del verificador se ejecuten sin omisiones. El
+escenario también comprueba las 18 migraciones hasta V114. Para reproducirlo
+localmente, usa un clúster de ensayo con autenticación por contraseña (SCRAM),
+una base vacía y el mismo instalador. Dos pruebas aíslan los permisos mediante
+`SET LOCAL ROLE` y rollback.
+El smoke test crea un rol temporal con `LOGIN` y privilegios mínimos,
+comprueba que una contraseña incorrecta es rechazada, conecta directamente
+como ese rol y registra y consulta un cliente en conexiones separadas.
+También comprueba que el rol carece de permiso para eliminar usuarios o
+modificar/borrar historiales financieros. Al terminar, elimina el cliente de
+prueba y revoca y elimina el rol temporal.
+
+## Respaldo y restauración de prueba obligatorios
+
+Antes de intervenir una base con datos reales, acuerda una ventana de cambio,
+confirma el servidor y la base, detén las escrituras de la aplicación y crea
+un respaldo en un destino protegido. Este ejemplo restaura en una base nueva
+de una instancia de ensayo aislada. Sustituye el puerto y los nombres por los
+de tu entorno. Usa las herramientas cliente de una versión compatible.
+
+```powershell
+pg_dump -h localhost -p 5432 -U rol_respaldo -d la_exclusiva --format=custom --file=la_exclusiva_previo.dump
+createdb -h localhost -p 55432 -U rol_restauracion la_exclusiva_restauracion
+pg_restore -h localhost -p 55432 -U rol_restauracion -d la_exclusiva_restauracion --exit-on-error --single-transaction la_exclusiva_previo.dump
+```
+
+Comprueba el código de salida de cada comando antes de continuar. Prepara en
+ensayo los roles necesarios para restaurar propietarios y permisos, pues
+`pg_dump` de una base no incluye las definiciones de roles del clúster.
+Valida versiones, conteos e integridad de clientes, ventas, cartera y stock,
+y comprueba el acceso con el rol aplicativo. Ensaya la actualización prevista
+sobre la copia restaurada y registra el resultado antes de autorizar el cambio
+en la base real. El instalador limpio se reserva para bases vacías. Si ya hay
+datos, identifica las versiones aplicadas y prepara un plan de actualización y
+registro del historial a partir de la evidencia de esa base.
+
+## Prevalidaciones de V110 y V111
+
 Antes de aplicar V110, ejecuta esta consulta de solo lectura. Usa la misma normalización que la migración y devuelve los IDs que requieren revisión.
 
 ```sql
@@ -48,25 +112,31 @@ V111 fue la versión que incorporó límites de crédito. V113 archiva esa colum
 
 V114 agrega únicamente la referencia opcional `beer_product.image_filename`, validada como hash SHA-256 con extensión PNG/JPG. Los bytes permanecen en la carpeta portable local (`LAEXCLUSIVA_PRODUCT_IMAGES_DIR`); no se eliminan ni modifican imágenes o referencias históricas.
 
-## Compatibilidad del instalador y verificador de PR #30
+## Contrato posterior a PR #30 y PR #31
 
-Los scripts de PR #30 que hoy se detienen en V112 deben actualizarse antes de integrar la rama
-comercial que incluye V113/V114:
+El PR #30 integró el instalador, la matriz de permisos y `PostgresStartupVerifier`.
+La integración de esta rama los actualiza al esquema V114: el instalador aplica y registra 18
+migraciones; el verificador exige las versiones V113 y V114, `customer.legacy_credit_limit`,
+`beer_product.image_filename` y la ausencia de `customer.credit_limit`. El laboratorio aislado
+valida la conservación de un cupo histórico antes de V113, las imágenes nulas y permitidas, y el
+rechazo SQL de rutas/extensiones inválidas. El escenario comercial de Actions está ligado solo al
+PR #31 y comprueba el mismo instalador y las tres pruebas de rol/login del verificador.
 
-1. Extender su manifiesto de migraciones a V113 y V114 en ese orden, sin repetir ni alterar V111 o
-   V112.
-2. Cambiar la verificación del cupo final: V113 renombra `customer.credit_limit` a
-   `customer.legacy_credit_limit`. Comprobar la preservación de los valores históricos desde la
-   nueva columna y no exigir la antigua tras V113.
-3. Comprobar que V114 crea `beer_product.image_filename` nullable y la restricción
-   `ck_beer_product_image_filename`; productos históricos sin referencia siguen válidos.
-4. Ejecutar la verificación combinada en el laboratorio PostgreSQL desechable: fijar un cupo no cero
-   antes de V113, confirmar su conservación después; validar referencias permitidas y rechazo SQL
-   de rutas/extensiones no admitidas después de V114.
+La matriz no concede `UPDATE` o `DELETE` general sobre movimientos, pagos ni otros historiales
+financieros. `UPDATE (id)` sobre `sale` se mantiene para el bloqueo de abonos, pero también permite
+modificar esa columna: sigue pendiente proponer, revisar y probar un trigger protector. No se creó
+una migración para ese trigger ni se afirma que el riesgo esté mitigado en producción.
 
-La secuencia de esta rama y las restricciones V113/V114 se prueban en `database/validation/identity`.
-La adaptación y ejecución de los scripts de PR #30 pertenece a Jesús y permanece pendiente; no
-aplicar migraciones de esta secuencia a una base existente para comprobar compatibilidad.
+La activación automática del verificador durante el arranque no forma parte de esta integración;
+corresponde al siguiente PR de Jesús (`feature/jesus-commercial-startup`). No aplicar estas
+migraciones a una base existente como parte de esta validación; las pruebas de instalación usan un
+clúster efímero y una base vacía.
+
+La última corrida general del 2026-11-28 terminó `BUILD SUCCESS` con Microsoft JDK 17.0.18 y
+Maven 3.10.0: 936 pruebas, 912 aprobadas, cero fallidas, cero errores y 24 omitidas. De ellas,
+47 integraciones PostgreSQL se ejecutaron en el laboratorio temporal de aplicación y pasaron;
+21 pruebas optativas PostgreSQL y tres pruebas del verificador fueron omitidas en esa corrida.
+Estas tres pruebas del verificador sí pasaron 3/3 en la corrida de despliegue descrita arriba.
 
 ## Medios de pago históricos
 

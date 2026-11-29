@@ -35,6 +35,118 @@ Para las pruebas automatizadas, define `LAEXCLUSIVA_TEST_DB_URL` con la base ais
 ## Migraciones
 
 Las migraciones son SQL versionado, no se ejecutan automáticamente al iniciar la aplicación. El conjunto actual del repositorio incluye `V001`, `V002`, `V004` y `V100`–`V114`; los saltos de numeración son intencionales. La ruta aplicada por el laboratorio se declara en `database/validation/identity/application.psql`; los requisitos de cada versión están en sus encabezados y en el [contrato JDBC](jdbc-integration-contract.md). Antes de aplicar una migración, verifica manualmente el servidor, el nombre de base y el estado de esquema. No repitas una versión ya aplicada. Para pruebas que puedan insertar o limpiar fixtures, utiliza exclusivamente una base ficticia y aislada `la_exclusiva_test` o el laboratorio efímero de CI.
+### Instalación comercial y rol aplicativo
+
+En una base local nueva, con el esquema `public` vacío, confirma el servidor, puerto,
+base y rol instalador. Desde la raíz del repositorio ejecuta:
+
+```powershell
+psql -X -h localhost -p 5432 -U rol_instalador -d la_exclusiva -f database/deployment/install.psql
+```
+
+El instalador aplica las 18 migraciones en el orden comprobado, termina en
+`V114` y registra cada versión una sola vez en `public.schema_migration`.
+Conserva el orden anterior de las 16 primeras y agrega V113 y V114 después de
+V112. La precondición de esquema vacío y `ON_ERROR_STOP` hacen que rechace
+bases preexistentes y se detenga ante un error. Las migraciones conservan sus
+transacciones individuales; si una falla después de otras ya confirmadas, la
+ejecución se detiene y el historial final no se registra. No reintentes el
+instalador sobre esa base parcialmente aplicada. Consulta [el procedimiento
+de respaldo y actualización](migrations/README.md) antes de intervenir una
+base existente. Para operar, configura un rol aplicativo separado como se
+documenta a continuación.
+
+Como administrador PostgreSQL, crea un rol de inicio de sesión dedicado, sin
+superusuario, creación de bases, creación de roles ni membresía en el rol dueño.
+Asigna la contraseña interactivamente con `\password la_exclusiva_app` en `psql` y
+proporciónala al proceso de aplicación mediante un almacén privado. El rol
+instalador conserva la propiedad y el DDL. Este ejemplo usa la base `la_exclusiva`
+y debe ejecutarse conectado a ella:
+
+```sql
+CREATE ROLE la_exclusiva_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT CONNECT ON DATABASE la_exclusiva TO la_exclusiva_app;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO la_exclusiva_app;
+
+GRANT SELECT ON public.schema_migration TO la_exclusiva_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.customer TO la_exclusiva_app;
+GRANT SELECT, INSERT, UPDATE ON public.user_account, public.seller,
+    public.product_price, public.inventory_item, public.supplier, public.purchase_order,
+    public.purchase_order_line, public.customer_collection_profile,
+    public.customer_collection_reminder TO la_exclusiva_app;
+GRANT SELECT, INSERT ON public.beer_product, public.sale, public.sale_line,
+    public.sale_payment, public.customer_general_debt_movement, public.stock_movement,
+    public.cash_movement, public.goods_receipt, public.goods_receipt_line,
+    public.customer_collection_follow_up, public.administrative_audit_event TO la_exclusiva_app;
+GRANT UPDATE (id) ON public.sale TO la_exclusiva_app;
+```
+
+| Tabla en `public` | Permisos requeridos | Uso JDBC |
+|---|---|---|
+| `schema_migration` | SELECT | Comprobar la versión instalada |
+| `customer` | SELECT, INSERT, UPDATE, DELETE | Mantener clientes y saldos, y eliminar según las reglas del repositorio |
+| `user_account` | SELECT, INSERT, UPDATE | Gestionar cuentas, estado y credenciales |
+| `seller` | SELECT, INSERT, UPDATE | Registrar, consultar y cambiar el estado |
+| `beer_product` | SELECT, INSERT | Registrar productos y consultar el catálogo |
+| `product_price` | SELECT, INSERT, UPDATE | Registrar y modificar precios |
+| `inventory_item` | SELECT, INSERT, UPDATE | Crear, consultar y ajustar existencias |
+| `stock_movement` | SELECT, INSERT | Registrar y consultar movimientos de inventario |
+| `sale` | SELECT, INSERT, UPDATE (id) | Guardar y consultar ventas y bloquear su cabecera al registrar abonos |
+| `sale_line` | SELECT, INSERT | Guardar y consultar líneas de venta |
+| `sale_payment` | SELECT, INSERT | Registrar y consultar abonos de venta |
+| `customer_general_debt_movement` | SELECT, INSERT | Registrar y consultar movimientos de cartera |
+| `cash_movement` | SELECT, INSERT | Registrar movimientos y consultar caja |
+| `supplier` | SELECT, INSERT, UPDATE | Mantener proveedores |
+| `purchase_order` | SELECT, INSERT, UPDATE | Crear pedidos y cambiar su estado |
+| `purchase_order_line` | SELECT, INSERT, UPDATE | Registrar líneas y ajustar las unidades recibidas |
+| `goods_receipt` | SELECT, INSERT | Registrar y consultar recepciones |
+| `goods_receipt_line` | SELECT, INSERT | Registrar y consultar detalles de recepción |
+| `customer_collection_profile` | SELECT, INSERT, UPDATE | Mantener preferencias de cobranza |
+| `customer_collection_reminder` | SELECT, INSERT, UPDATE | Registrar avisos y actualizar su estado de entrega |
+| `customer_collection_follow_up` | SELECT, INSERT | Registrar y consultar seguimientos |
+| `administrative_audit_event` | SELECT, INSERT | Registrar y consultar eventos de auditoría |
+
+`UPDATE (id)` permite el `SELECT … FOR UPDATE` de Ventas. PostgreSQL también
+permite actualizar esa columna con la misma concesión. El repositorio la
+utiliza únicamente para bloquear la fila y serializar los abonos, pero ese
+privilegio por sí solo no impide cambiar la clave primaria. Sigue pendiente
+proponer, revisar e implementar un trigger `BEFORE UPDATE OF id ON public.sale`
+que rechace cambios cuando `NEW.id IS DISTINCT FROM OLD.id`, y probarlo con el
+rol aplicativo. No se ha creado esa migración ni debe considerarse protegida
+esa operación en producción hasta completar la mitigación.
+
+La baja operativa de usuarios pasa por `UserManagementService.setActive(..., false)`
+y `UserRepositoryJdbc.update(...)`, que persiste `active = false`. El método
+`UserRepositoryJdbc.delete()` existe por el contrato de `UserRepository` y sus
+pruebas aisladas, pero el rol aplicativo carece de `DELETE` sobre
+`public.user_account`; el producto comercial no crea cuentas demo.
+
+Si el rol ya recibió concesiones más amplias, revoca las sobrantes antes de
+aplicar esta matriz. `GRANT` agrega permisos y deja vigentes los anteriores.
+Comprueba también permisos efectivos heredados de `PUBLIC` u otras membresías.
+
+`PostgresStartupVerifier.verify()` valida la conexión, las tablas y columnas
+requeridas para el esquema final V114, la presencia explícita de V113 y V114 en
+`schema_migration` y los privilegios requeridos. La activación obligatoria del
+verificador antes de habilitar la sesión corresponde al siguiente PR de Jesús
+(`feature/jesus-commercial-startup`); esta rama lo mantiene como componente
+invocable, sin conectarlo al arranque.
+
+El laboratorio de composición de la aplicación instala migraciones sin crear
+`schema_migration`; el escenario comercial separado ejecuta el instalador y
+comprueba el historial de las 18 versiones. Antes de ejecutar pruebas con
+escrituras, verifica servidor, base y esquema, y usa exclusivamente
+`la_exclusiva_test` en un laboratorio aislado.
+
+La validación del 2026-11-28 usó clústeres temporales PostgreSQL 18.6. El
+escenario de despliegue aplicó V001, V004, V002 y V100–V114, comprobó 18
+versiones sin duplicados, rechazó una segunda instalación en un esquema no
+vacío y pasó `PostgresStartupVerifierIntegrationTest` 3/3. Un clúster de
+aplicación separado ejecutó `mvn clean verify` con Java 17: 936 pruebas, 912
+aprobadas, cero fallidas, cero errores y 24 omitidas; Surefire confirma 47
+pruebas PostgreSQL reales aprobadas. Las omisiones no se contaron como éxitos;
+su detalle consta en `sales-jdbc-integration.md`.
 
 Las migraciones V107 y V108 agregan respectivamente preferencias/seguimiento de cobranza y auditoría administrativa. V109 añade identidad única del intento, propietario de instancia, evidencia cerrada del proveedor y estado de conciliación. También convierte los avisos históricos `SENDING` y `FAILED/PROVIDER_FAILED` a un estado incierto para evitar reenvíos posiblemente duplicados. Dependen de las tablas de cliente e identidad existentes. No alteran el historial de clientes, ventas ni pagos. No se ejecutaron migraciones locales como parte de esa implementación.
 
