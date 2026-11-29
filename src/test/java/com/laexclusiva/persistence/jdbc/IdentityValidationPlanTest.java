@@ -156,6 +156,8 @@ class IdentityValidationPlanTest {
         String lab = asset("actions-lab.py");
         String runner = asset("run-java.sh");
         String workflow = Files.readString(Path.of(".github/workflows/identity-postgres.yml"));
+        assertTrue(lab.contains("cp -a /source/src /source/database /source/docs /source/.github ."),
+                "La preparación del laboratorio debe incluir el workflow inspeccionado por esta prueba.");
         assertTrue(lab.contains("\"feature/commercial-transformation\": \"pr31-commercial\""));
         assertTrue(lab.contains("payload[\"number\"] != 31"));
         assertTrue(lab.contains("expected_authorization in (\"pr30-deployment\", \"pr31-commercial\")"));

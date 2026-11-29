@@ -245,7 +245,7 @@ def main():
     warm = run(["docker", "run", "--rm", "--mount", "type=bind,src=" + str(ROOT) + ",dst=/source,readonly",
                 "--mount", "type=bind,src=" + str(BASE / "m2") + ",dst=/root/.m2", "--tmpfs", "/workspace",
                 "-w", "/workspace", ENV["LAEXCLUSIVA_JAVA17_IMAGE"], "bash", "-c",
-                "set -e; cp /source/pom.xml .; cp -a /source/src /source/database /source/docs .; java -version; mvn -version; mvn -B -ntp -Dtest=IdentityValidationPlanTest test"], timeout=600)
+                "set -e; cp /source/pom.xml .; cp -a /source/src /source/database /source/docs /source/.github .; java -version; mvn -version; mvn -B -ntp -Dtest=IdentityValidationPlanTest test"], timeout=600)
     save("dependency-preparation.log", warm.stdout)
     migration_names = ("V001__initial_schema.sql", "V004__purchase_orders.sql", "V002__payment_idempotency.sql",
                        "V100__sale_creation_idempotency.sql", "V101__general_debt_ledger.sql",
