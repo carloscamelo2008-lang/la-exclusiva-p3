@@ -589,35 +589,40 @@ dashboard, estado de cuenta y límites conocidos está en
 Actions. Una omisión Surefire local sin las propiedades/URL de prueba no acredita validación
 PostgreSQL. Las pruebas no envían correos reales y no se deben ejecutar contra una base compartida.
 
-## Cambios comerciales locales en revisión (V113/V114)
+## Integración comercial V113/V114 (PR #31)
 
 La rama `feature/commercial-transformation` elimina el cupo como regla para ventas nuevas y
 conserva el valor previo mediante `V113`, que renombra `customer.credit_limit` a
 `customer.legacy_credit_limit`. `V114` agrega `beer_product.image_filename`, nullable y limitado por
 CHECK a un nombre SHA-256 con extensión PNG/JPG. Las imágenes se validan y guardan fuera de
 PostgreSQL bajo `LAEXCLUSIVA_PRODUCT_IMAGES_DIR`; JDBC solo persiste el nombre relativo. El código
-que lee/inserta productos requiere V114, pero ninguna migración se ejecuta al arrancar. El laboratorio
-efímero con PostgreSQL 18.6 verificó ambas migraciones; esto no autoriza aplicarlas a bases existentes.
+que lee/inserta productos requiere V114, pero ninguna migración se ejecuta al arrancar. El instalador
+comercial de esta rama aplica y registra las 18 migraciones, conservando el orden previo y añadiendo
+V113/V114 al final. La validación PostgreSQL efímera de 2026-11-28 comprobó el esquema final y las
+restricciones; esto no autoriza aplicar las migraciones a bases existentes.
 
-### Compatibilidad requerida en el instalador/verificador de PR #30
+### Contrato del instalador y del verificador
 
-El instalador y el verificador de PR #30 todavía terminan en V112 y esperan
-`customer.credit_limit`. La secuencia de este cambio continúa con V113 y V114; no es compatible con
-ese verificador hasta que Jesús actualice su contrato:
+El PR #30 integró el instalador y `PostgresStartupVerifier`; el PR #31 adapta sus copias dentro de
+esta rama para el esquema combinado. El contrato final es:
 
-1. Añadir V113 y V114 una sola vez, en ese orden y después de V112, al manifiesto/lista del instalador
-   y a cualquier esquema aislado que valide el estado final. No modificar ni duplicar V111/V112.
-2. Tras V113, dejar de exigir `customer.credit_limit`: la columna se renombra a
-   `customer.legacy_credit_limit`. Si el verificador comprueba conservación de cupos históricos,
-   debe leer el valor desde `legacy_credit_limit`; el campo ya no autoriza ventas nuevas.
-3. Tras V114, exigir `beer_product.image_filename` nullable y la restricción
-   `ck_beer_product_image_filename`. Las filas previas sin imagen deben seguir siendo válidas.
-4. En el laboratorio, crear antes de V113 un cliente con cupo histórico no nulo; confirmar después
-   que el valor se conserva en `legacy_credit_limit` y que `credit_limit` ya no existe. Para V114,
-   comprobar que una imagen nula y una referencia SHA-256 permitida son válidas, y que una ruta o
-   extensión no admitida se rechaza por la restricción SQL.
-5. Ejecutar el instalador y el verificador de PR #30 en el mismo laboratorio desechable contra el
-   esquema V114; no aplicar estas versiones ni usar consultas de validación sobre una base comercial.
+1. `install.psql` aplica V113 y V114 una sola vez, después de V112, sin modificar ni duplicar V111/V112;
+   el manifiesto final contiene las 18 versiones en el orden documentado.
+2. Tras V113, el verificador exige `customer.legacy_credit_limit` y rechaza la columna retirada
+   `customer.credit_limit`.
+3. Tras V114, el verificador exige `beer_product.image_filename`; la restricción
+   `ck_beer_product_image_filename` acepta `NULL` y nombres SHA-256 PNG/JPG, y rechaza rutas/extensiones
+   no permitidas. Las filas históricas sin imagen siguen válidas.
+4. El escenario temporal crea un cliente con cupo histórico no nulo antes de V113 y verifica que el
+   valor se conserva después; para V114 comprueba las referencias opcionales y la restricción SQL.
+5. La aplicación del instalador y del verificador se valida en un laboratorio desechable. No aplicar
+   estas versiones ni ejecutar consultas de verificación sobre una base comercial.
 
-Esta integración aún requiere que Jesús adapte y ejecute sus propios scripts; esta rama no modifica
-su PR ni afirma que su instalador actual ya sea compatible.
+En la validación local del 2026-11-28, el instalador aplicó y registró exactamente 18 versiones en
+un PostgreSQL 18.6 temporal; la segunda instalación fue rechazada por la guarda de esquema vacío.
+`PostgresStartupVerifierIntegrationTest` pasó 3/3 pruebas en su corrida dedicada contra esa
+instalación, incluyendo login SCRAM del rol de aplicación y rechazos de mutación de historiales.
+`mvn clean verify` en el laboratorio de aplicación aparte aprobó 47 integraciones PostgreSQL; sus
+24 omisiones incluyen las tres pruebas del verificador, que sí se ejecutaron en la corrida dedicada.
+Jesús debe integrar estos ajustes en su siguiente línea de trabajo, donde activará el verificador al
+arranque (`feature/jesus-commercial-startup`); el PR #30 fusionado no se modificó desde esta rama.

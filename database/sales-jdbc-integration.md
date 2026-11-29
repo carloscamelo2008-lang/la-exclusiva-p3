@@ -1028,3 +1028,25 @@ manual autenticado. Las vistas, alertas, fotos y contenido PDF se cubrieron medi
 PDFBox y almacenamiento local automatizadas. No se enviaron correos ni se modificaron bases
 existentes. El usuario QA creado solo para abrir la app se eliminó por su ID y nombre exactos; la
 consulta posterior confirmó en cero las tablas de fixtures.
+
+## Actualización tras integrar el PR #30 (2026-11-28)
+
+La rama `feature/commercial-transformation` integra el merge `dbf0ba4` de `develop`. El instalador
+PostgreSQL conserva las 16 migraciones originales y añade V113/V114; el verificador actualizado
+rechaza esquemas que no tengan ambas versiones y exige `customer.legacy_credit_limit` y
+`beer_product.image_filename`. La activación automática del verificador continúa pendiente para el
+trabajo posterior de Jesús.
+
+Con Microsoft JDK 17.0.18, Maven 3.10.0 y un clúster PostgreSQL 18.6 temporal dedicado a
+`la_exclusiva_test`, `mvn clean verify` terminó `BUILD SUCCESS`: **936 pruebas, 912 aprobadas,
+0 fallidas, 0 errores y 24 omitidas**. Surefire registra **47 pruebas PostgreSQL reales ejecutadas y
+aprobadas**; 21 integraciones PostgreSQL optativas y las tres pruebas específicas del verificador
+se omitieron en la corrida general. El verificador sí pasó **3/3** en una corrida de despliegue
+separada, que aplicó y comprobó las 18 migraciones del instalador.
+
+La aplicación del instalador comprobó que no se repitiera sobre el esquema poblado, que V113
+preservara el cupo como `legacy_credit_limit`, que V114 aceptara referencias nulas/válidas y
+rechazara rutas o extensiones inválidas. La prueba JavaFX/PostgreSQL de login reconstruido y permisos
+de administrador/trabajador pasó 1/1. Al final, la consulta de solo lectura confirmó en cero las
+tablas de fixtures y el clúster efímero se detuvo. No se usaron el servicio PostgreSQL de 5432,
+`la_exclusiva` ni otra base comercial.
