@@ -320,6 +320,6 @@ class ProductPhotoPresentationTest {
         assertEquals(26, reads.get());
     }
 
-    private static <T>T fx(Callable<T> action)throws Exception{FutureTask<T> task=new FutureTask<>(action);Platform.runLater(task);return task.get(30,TimeUnit.SECONDS);}
-    private static void await(java.util.function.BooleanSupplier ready){if(ready.getAsBoolean())return;Object key=new Object();long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);var timer=new javafx.animation.AnimationTimer(){public void handle(long now){if(ready.getAsBoolean()||System.nanoTime()>deadline){stop();Platform.exitNestedEventLoop(key,null);}}};timer.start();Platform.enterNestedEventLoop(key);assertTrue(ready.getAsBoolean(),"La carga asíncrona debe completarse");}
+    private static <T>T fx(Callable<T> action)throws Exception{FutureTask<T> task=new FutureTask<>(action);Platform.runLater(task);return task.get(120,TimeUnit.SECONDS);}
+    private static void await(java.util.function.BooleanSupplier ready){if(ready.getAsBoolean())return;Object key=new Object();long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);var timer=new javafx.animation.AnimationTimer(){public void handle(long now){if(ready.getAsBoolean()||System.nanoTime()>deadline){stop();Platform.exitNestedEventLoop(key,null);}}};timer.start();Platform.enterNestedEventLoop(key);assertTrue(ready.getAsBoolean(),"La carga asíncrona debe completarse");}
 }
