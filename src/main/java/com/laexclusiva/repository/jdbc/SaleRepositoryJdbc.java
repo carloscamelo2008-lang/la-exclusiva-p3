@@ -6,6 +6,7 @@ import com.laexclusiva.model.Customer;
 import com.laexclusiva.model.Sale;
 import com.laexclusiva.model.SaleLine;
 import com.laexclusiva.model.SalePayment;
+import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.model.SalePresentation;
 import com.laexclusiva.model.Seller;
 import com.laexclusiva.persistence.jdbc.JdbcConnectionProvider;
@@ -391,7 +392,8 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
 
     private static SalePayment findPaymentByKey(Connection connection, String saleId, String key)
             throws SQLException {
-        String sql = "SELECT amount, occurred_at, received_by_user_id FROM sale_payment WHERE sale_id = ? AND idempotency_key = ?";
+        String sql = "SELECT p.amount, p.occurred_at, p.received_by_user_id, " + verifiedPaymentMethodSql()
+                + " AS payment_method FROM sale_payment p WHERE p.sale_id = ? AND p.idempotency_key = ?";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, saleId);
             statement.setString(2, key);
@@ -399,7 +401,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
                 if (!resultSet.next()) return null;
                 return new SalePayment(resultSet.getBigDecimal("amount"),
                         resultSet.getObject("occurred_at", LocalDateTime.class),
-                                resultSet.getObject("received_by_user_id", Long.class));
+                                resultSet.getObject("received_by_user_id", Long.class), readPaymentMethod(resultSet));
             }
         }
     }
@@ -555,11 +557,11 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
             return grouped;
         }
         String sql = """
-                SELECT sale_id, amount, occurred_at, received_by_user_id
-                FROM sale_payment
-                WHERE sale_id IN (%s)
-                ORDER BY sale_id ASC, occurred_at ASC, id ASC
-                """.formatted(placeholders(saleIds.size()));
+                SELECT p.sale_id, p.amount, p.occurred_at, p.received_by_user_id, %s AS payment_method
+                FROM sale_payment p
+                WHERE p.sale_id IN (%s)
+                ORDER BY p.sale_id ASC, p.occurred_at ASC, p.id ASC
+                """.formatted(verifiedPaymentMethodSql(), placeholders(saleIds.size()));
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             bindIds(statement, saleIds);
             try (ResultSet resultSet = statement.executeQuery()) {
@@ -568,7 +570,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
                         String saleId = resultSet.getString("sale_id");
                         SalePayment payment = new SalePayment(resultSet.getBigDecimal("amount"),
                                 resultSet.getObject("occurred_at", LocalDateTime.class),
-                                resultSet.getObject("received_by_user_id", Long.class));
+                                resultSet.getObject("received_by_user_id", Long.class), readPaymentMethod(resultSet));
                         grouped.computeIfAbsent(saleId, ignored -> new ArrayList<>()).add(payment);
                     } catch (IllegalArgumentException | NullPointerException failure) {
                         throw new JdbcPersistenceException("Un pago persistido contiene datos inválidos.", failure);
@@ -577,6 +579,30 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
             }
         }
         return grouped;
+    }
+
+    /** Solo abonos identificados: no infiere pagos iniciales ni concilia por fecha/importe solamente. */
+    private static String verifiedPaymentMethodSql() {
+        return """
+                (SELECT c.payment_method FROM cash_movement c
+                 WHERE p.idempotency_key IS NOT NULL AND btrim(p.idempotency_key) <> ''
+                   AND c.source_type = 'SALE_INSTALLMENT' AND c.direction = 'INCOME'
+                   AND c.category = 'SALE_INSTALLMENT'
+                   AND c.source_reference = p.sale_id || ':' || p.idempotency_key
+                   AND c.idempotency_key = 'SALE-INSTALLMENT:' || c.source_reference
+                   AND c.amount = p.amount AND c.occurred_at = p.occurred_at
+                   AND c.received_by_user_id IS NOT DISTINCT FROM p.received_by_user_id
+                   AND (SELECT count(*) FROM sale_payment candidate
+                        WHERE candidate.idempotency_key IS NOT NULL
+                          AND candidate.sale_id || ':' || candidate.idempotency_key = c.source_reference) = 1)
+                """;
+    }
+
+    private static PaymentMethod readPaymentMethod(ResultSet row) throws SQLException {
+        String value = row.getString("payment_method");
+        if (value == null) return null;
+        try { return PaymentMethod.valueOf(value); }
+        catch (IllegalArgumentException malformed) { return null; }
     }
 
     private static void validateSale(Sale sale) {

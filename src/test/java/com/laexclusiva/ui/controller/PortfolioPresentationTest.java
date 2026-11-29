@@ -32,7 +32,7 @@ class PortfolioPresentationTest {
     private static FXMLLoader view(UserSession actor, SalesWorkflow sales, CustomerGeneralDebtWorkflow general) throws Exception {
         var f=new FXMLLoader(PortfolioPresentationTest.class.getResource("/com/laexclusiva/ui/fxml/portfolio_view.fxml"));
         f.load(); PortfolioController c=f.getController(); c.setAuthorizationService(s.authorization());
-        c.configure(s.customers(),sales,general,actor); c.showPortfolio(s.customers().getAllCustomers()); return f;
+        c.setGeneralObligationsQuery(s.generalObligations().orElseThrow()::findByCustomer); c.configure(s.customers(),sales,general,actor); c.showPortfolio(s.customers().getAllCustomers()); return f;
     }
     private static FXMLLoader view(UserSession actor)throws Exception { return view(actor,s.sales(),s.generalDebt()); }
     @SuppressWarnings("unchecked") private static <T> TableView<T> table(FXMLLoader f,String id){return (TableView<T>)f.getNamespace().get(id);}
@@ -128,7 +128,7 @@ class PortfolioPresentationTest {
             BigDecimal salesBefore=s.sales().outstandingSalesDebt(c.getId());int cash=cashCount();
             text(f,"generalDebtAmountField").setText("1");text(f,"generalDebtCategoryField").setText("Abonos");text(f,"generalDebtDescriptionField").setText("Abono de revisión aislada");
             @SuppressWarnings("unchecked") ComboBox<PaymentMethod> method=(ComboBox<PaymentMethod>)f.getNamespace().get("generalDebtPaymentMethodCombo");method.setValue(PaymentMethod.EFECTIVO);
-            assertTrue(label(f,"generalPaymentConfirmationLabel").getText().contains("deuda general agregada"));button(f,"payGeneralDebtButton").fire();
+            assertTrue(label(f,"generalPaymentConfirmationLabel").getText().contains("Destino: deuda histórica"));button(f,"payGeneralDebtButton").fire();
             assertEquals(salesBefore,s.sales().outstandingSalesDebt(c.getId()));assertEquals(cash+1,cashCount());assertTrue(label(f,"messageLabel").getText().contains("solo a deuda general"));return null;});
     }
 
@@ -219,6 +219,52 @@ class PortfolioPresentationTest {
             assertTrue(label(f,"paymentConfirmationLabel").getText().contains(money(sale.calculateBalance().subtract(BigDecimal.ONE))));
             var parent=button(f,"registerPaymentButton").getParent();assertTrue(parent.getChildrenUnmodifiable().indexOf(label(f,"paymentConfirmationLabel"))<parent.getChildrenUnmodifiable().indexOf(button(f,"registerPaymentButton")));
             text(f,"paymentAmountField").setText("inválido");assertTrue(label(f,"paymentConfirmationLabel").getText().contains("Saldo resultante: No disponible"));return null;});
+    }
+
+    @Test void newControllerRecoversPartialPaymentWithOriginalReferenceAndOneReceipt()throws Exception{
+        fx(()->{Sale sale=pending();ForwardSales sales=new ForwardSales();var recovery=new PortfolioPaymentRecovery(worker,s.authorization());
+            var first=viewWithRecovery(worker,sales,recovery);select(first,sale);text(first,"paymentAmountField").setText("3");
+            @SuppressWarnings("unchecked") ComboBox<PaymentMethod> method=(ComboBox<PaymentMethod>)first.getNamespace().get("paymentMethodCombo");method.setValue(PaymentMethod.TRANSFERENCIA);
+            int cash=cashCount();sales.lose=true;button(first,"registerPaymentButton").fire();String key=label(first,"paymentOperationStateLabel").getText();
+            var second=viewWithRecovery(worker,sales,recovery);assertNotSame(first.getController(),second.getController());
+            assertEquals(key,label(second,"paymentOperationStateLabel").getText());assertEquals("3",text(second,"paymentAmountField").getText());
+            button(second,"registerPaymentButton").fire();assertEquals(2,sales.keys.size());assertEquals(sales.payloads.get(0),sales.payloads.get(1));assertEquals(cash+1,cashCount());
+            assertNull(recovery.find(worker,s.authorization()));return null;});
+    }
+
+    @Test void recoveryDoesNotCrossAccountsOrRevokedSessions()throws Exception{
+        fx(()->{var recovery=new PortfolioPaymentRecovery(admin,s.authorization());
+            recovery.begin(admin,s.authorization(),new PortfolioPaymentRecovery.Intent("sale","customer","Cliente",BigDecimal.ONE,PaymentMethod.TRANSFERENCIA,"key"));
+            assertThrows(SecurityException.class,()->viewWithRecovery(worker,new ForwardSales(),recovery));
+            assertNull(recovery.find(admin,s.authorization()));
+            var identity=new com.laexclusiva.testutil.IdentityTestFixture();var actor=identity.issue(UserRole.ADMINISTRATOR).session();
+            var local=new PortfolioPaymentRecovery(actor,identity.authorization());local.begin(actor,identity.authorization(),new PortfolioPaymentRecovery.Intent("sale","customer","Cliente",BigDecimal.ONE,PaymentMethod.EFECTIVO,"key"));
+            actor.invalidate();assertThrows(SecurityException.class,()->local.find(actor,identity.authorization()));return null;});
+    }
+
+    @Test void menuNavigationKeepsOriginalIntentAcrossPortfolioControllers()throws Exception{
+        fx(()->{var menu=new FXMLLoader(PortfolioPresentationTest.class.getResource("/com/laexclusiva/ui/fxml/main_menu_view.fxml"));
+            javafx.scene.layout.BorderPane root=menu.load();MainController controller=menu.getController();controller.setApplicationServices(s);
+            ForwardSales workflow=new ForwardSales();var field=MainController.class.getDeclaredField("salesWorkflow");field.setAccessible(true);field.set(controller,workflow);
+            controller.initSession(worker);button(menu,"btnCredit").fire();Parent first=(Parent)((ScrollPane)root.getCenter()).getContent();
+            @SuppressWarnings("unchecked") ComboBox<Customer> customer=(ComboBox<Customer>)first.lookup("#customerCombo");
+            Sale sale=pending();customer.setValue(customer.getItems().stream().filter(c->c.getId().equals(sale.getCustomer().getId())).findFirst().orElseThrow());
+            @SuppressWarnings("unchecked") TableView<Sale> sales=(TableView<Sale>)first.lookup("#salesTable");
+            sales.getSelectionModel().select(sales.getItems().stream().filter(v->v.getId().equals(sale.getId())).findFirst().orElseThrow());
+            ((TextField)first.lookup("#paymentAmountField")).setText("4");
+            @SuppressWarnings("unchecked") ComboBox<PaymentMethod> method=(ComboBox<PaymentMethod>)first.lookup("#paymentMethodCombo");method.setValue(PaymentMethod.TRANSFERENCIA);
+            int cash=cashCount();workflow.lose=true;((Button)first.lookup("#registerPaymentButton")).fire();
+            String reference=((Label)first.lookup("#paymentOperationStateLabel")).getText();
+            button(menu,"btnDashboard").fire();button(menu,"btnCredit").fire();Parent second=(Parent)((ScrollPane)root.getCenter()).getContent();assertNotSame(first,second);
+            assertEquals(reference,((Label)second.lookup("#paymentOperationStateLabel")).getText());
+            ((Button)second.lookup("#registerPaymentButton")).fire();
+            assertEquals(2,workflow.payloads.size());assertEquals(workflow.payloads.get(0),workflow.payloads.get(1));assertEquals(cash+1,cashCount());return null;});
+    }
+
+    private static FXMLLoader viewWithRecovery(UserSession actor,SalesWorkflow sales,PortfolioPaymentRecovery recovery)throws Exception{
+        var f=new FXMLLoader(PortfolioPresentationTest.class.getResource("/com/laexclusiva/ui/fxml/portfolio_view.fxml"));f.load();
+        PortfolioController c=f.getController();c.setAuthorizationService(s.authorization());c.setPaymentRecovery(recovery);
+        c.setGeneralObligationsQuery(s.generalObligations().orElseThrow()::findByCustomer); c.configure(s.customers(),sales,s.generalDebt(),actor);c.showPortfolio(s.customers().getAllCustomers());return f;
     }
 
     private static final class ForwardSales implements SalesWorkflow {

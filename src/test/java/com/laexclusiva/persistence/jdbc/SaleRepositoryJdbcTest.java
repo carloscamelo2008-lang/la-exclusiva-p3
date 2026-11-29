@@ -356,6 +356,21 @@ class SaleRepositoryJdbcTest {
                 .noneMatch(sql -> sql.contains(unusualId.toLowerCase(java.util.Locale.ROOT))));
     }
 
+    @Test void freshJdbcContextPreservesOnlyTheProjectedPaymentMethod() {
+        repository.save(simpleSale("SALE-METHOD"));
+        repository.appendPayment("SALE-METHOD", new BigDecimal("3.00"), "transfer-key");
+        database.payments.stream().filter(p -> "transfer-key".equals(p.get("idempotency_key")))
+                .forEach(p -> p.put("verified_payment_method", "TRANSFERENCIA"));
+        var fresh = new JdbcConnectionProvider(new DatabaseConfig("jdbc:postgresql://localhost:5432/la_exclusiva_test", "test-user", "test-pass"), database::openConnection);
+        var reloaded = new SaleRepositoryJdbc(fresh, new JdbcTransactionManager(fresh)).findById("SALE-METHOD").orElseThrow();
+        assertEquals(com.laexclusiva.model.PaymentMethod.TRANSFERENCIA, reloaded.getPayments().stream().filter(p -> p.getAmount().compareTo(new BigDecimal("3.00")) == 0).findFirst().orElseThrow().getPaymentMethod());
+        assertEquals(null, reloaded.getPayments().get(0).getPaymentMethod());
+        assertTrue(database.executedSql.stream().anyMatch(sql -> sql.contains("from cash_movement c")
+                && sql.contains("candidate.sale_id || ':' || candidate.idempotency_key")
+                && sql.contains("c.amount = p.amount") && sql.contains("c.occurred_at = p.occurred_at")
+                && sql.contains("is not distinct from p.received_by_user_id")));
+    }
+
     private Sale simpleSale(String id) {
         return sale(id, CREATED_AT,
                 List.of(line(costenita, SalePresentation.FULL_BASKET, 1, BigDecimal.valueOf(85_000), 38)),
@@ -558,11 +573,11 @@ class SaleRepositoryJdbcTest {
                 String customerId = (String) parameters.get(1);
                 return customers.containsKey(customerId) ? List.of(row("id", customerId)) : List.of();
             }
-            if (sql.startsWith("select amount, occurred_at, received_by_user_id from sale_payment where sale_id = ?")) {
+            if (sql.startsWith("select p.amount, p.occurred_at, p.received_by_user_id,") && sql.contains("where p.sale_id = ? and p.idempotency_key = ?")) {
                 return payments.stream().filter(payment -> payment.get("sale_id").equals(parameters.get(1))
                                 && java.util.Objects.equals(payment.get("idempotency_key"), parameters.get(2)))
                         .map(payment -> row("amount", payment.get("amount"),
-                                "occurred_at", payment.get("occurred_at"))).toList();
+                                "occurred_at", payment.get("occurred_at"), "payment_method", payment.get("verified_payment_method"))).toList();
             }
             if (sql.startsWith("select coalesce((select sum(quantity * unit_price)")) {
                 String saleId = (String) parameters.get(1);
@@ -605,7 +620,7 @@ class SaleRepositoryJdbcTest {
                                 .thenComparing(payment -> (LocalDateTime) payment.get("occurred_at"))
                                 .thenComparing(payment -> (Integer) payment.get("id")))
                         .map(payment -> row("sale_id", payment.get("sale_id"), "amount", payment.get("amount"),
-                                "occurred_at", payment.get("occurred_at"))).toList();
+                                "occurred_at", payment.get("occurred_at"), "payment_method", payment.get("verified_payment_method"))).toList();
             }
             throw new SQLException("SQL de consulta no soportado por fake: " + sql);
         }

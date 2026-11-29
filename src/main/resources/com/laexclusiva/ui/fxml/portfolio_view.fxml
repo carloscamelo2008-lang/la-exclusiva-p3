@@ -79,7 +79,8 @@
     </VBox></HBox>
     <Label fx:id="paymentStatusLabel" wrapText="true" styleClass="portfolio-status" />
     <Label text="4. Deuda general agregada y movimientos" styleClass="portfolio-heading" wrapText="true" />
-    <Label text="Este saldo no corresponde a una venta. El historial registra cargos y pagos por cliente, sin relacionarlos como obligaciones individuales." wrapText="true" styleClass="portfolio-help" />
+    <Label text="La deuda general agregada incluye saldo histórico y obligaciones individuales. Aquí solo puede abonar el saldo histórico; las obligaciones individuales requieren un abono dirigido." wrapText="true" styleClass="portfolio-help" />
+    <Label fx:id="historicalDebtLabel" text="Saldo histórico abonable: —" wrapText="true" styleClass="portfolio-detail" />
     <HBox fx:id="generalDebtPane" spacing="8.0"><VBox spacing="8" minWidth="0" prefWidth="0" HBox.hgrow="ALWAYS"><FlowPane hgap="8" vgap="8" minWidth="0">
         <TextField fx:id="generalDebtAmountField" promptText="Importe (COP)" prefWidth="135.0" />
         <ComboBox fx:id="generalDebtPaymentMethodCombo" promptText="Medio de pago"
@@ -89,8 +90,8 @@
     </FlowPane>
     <Label fx:id="generalPaymentConfirmationLabel" wrapText="true" styleClass="portfolio-detail" />
     <FlowPane hgap="8" vgap="8">
-        <Button fx:id="registerGeneralDebtButton" text="Registrar deuda" onAction="#handleRegisterGeneralDebt" />
-        <Button fx:id="payGeneralDebtButton" text="Abonar deuda general" onAction="#handlePayGeneralDebt" />
+        <Button fx:id="registerGeneralDebtButton" text="Registrar deuda histórica" onAction="#handleRegisterGeneralDebt" />
+        <Button fx:id="payGeneralDebtButton" text="Abonar saldo histórico" onAction="#handlePayGeneralDebt" />
     </FlowPane></VBox></HBox>
     <Label fx:id="generalDebtOperationKeyLabel" wrapText="true" />
     <Label fx:id="generalStatusLabel" wrapText="true" styleClass="portfolio-status" />
@@ -101,6 +102,7 @@
         <Button fx:id="refreshGeneralDebtMovementsButton" text="Consultar movimientos"
                 onAction="#handleRefreshGeneralDebtMovements" />
     </FlowPane>
+    <Label text="Movimientos históricos (sin obligación individual)" wrapText="true" styleClass="portfolio-help" />
     <TableView minWidth="0" minHeight="160" fx:id="generalDebtMovementsTable" prefHeight="170.0">
         <columns>
             <TableColumn fx:id="generalDebtDateColumn" text="Fecha y hora" prefWidth="150.0" />

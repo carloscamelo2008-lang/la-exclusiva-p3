@@ -64,6 +64,7 @@ public class PortfolioController {
     private PaymentMethod pendingPaymentMethod;
     @FXML private Label salesDebtLabel;
     @FXML private Label generalDebtLabel;
+    @FXML private Label historicalDebtLabel;
     @FXML private Label messageLabel;
     @FXML private Label modeLabel;
     @FXML private HBox paymentPane;
@@ -88,6 +89,22 @@ public class PortfolioController {
     private CustomerService customerService;
     private SalesWorkflow salesWorkflow;
     private CustomerGeneralDebtWorkflow generalDebtWorkflow;
+    private java.util.function.BiFunction<UserSession, String, com.laexclusiva.model.CustomerGeneralObligations> generalObligationsQuery;
+    private BigDecimal displayedHistoricalBalance;
+
+    /** Consulta autorizada del contrato existente; no reconstruye obligaciones desde movimientos. */
+    void setGeneralObligationsQuery(java.util.function.BiFunction<UserSession, String,
+            com.laexclusiva.model.CustomerGeneralObligations> query) {
+        this.generalObligationsQuery = query;
+    }
+
+    private BigDecimal historicalBalance(String customerId) {
+        if (generalObligationsQuery == null) throw new IllegalStateException("El saldo histórico no está conectado.");
+        BigDecimal balance = authorizationService.execute(session, Permission.VIEW_PORTFOLIO,
+                () -> generalObligationsQuery.apply(session, customerId).historical().pendingAmount());
+        if (balance == null || balance.signum() < 0) throw new IllegalStateException("Saldo histórico no disponible.");
+        return balance;
+    }
     private boolean canRegisterPayment;
     private UserSession session;
     private AuthorizationService authorizationService;
@@ -99,6 +116,21 @@ public class PortfolioController {
         this.authorizationService = authorizationService;
     }
     private String pendingSaleId;
+    private PortfolioPaymentRecovery paymentRecovery;
+    private String pendingCustomerId;
+    void setPaymentRecovery(PortfolioPaymentRecovery recovery) { paymentRecovery = recovery; }
+
+    private void restorePaymentRecovery() {
+        var intent = paymentRecovery.find(session, authorizationService);
+        if (intent == null) {
+            if (pendingKey != null) lastQuerySucceeded = false;
+            pendingSaleId = null; pendingCustomerId = null; pendingCustomerDescription = null;
+            pendingAmount = null; pendingPaymentMethod = null; pendingKey = null;
+        } else {
+            pendingSaleId = intent.saleId(); pendingCustomerId = intent.customerId(); pendingCustomerDescription = intent.customerDescription();
+            pendingAmount = intent.amount(); pendingPaymentMethod = intent.method(); pendingKey = intent.key();
+        }
+    }
     private String pendingCustomerDescription;
     private BigDecimal displayedGeneralBalance;
     private BigDecimal pendingAmount;
@@ -210,6 +242,11 @@ public class PortfolioController {
         this.salesWorkflow = salesWorkflow;
         this.generalDebtWorkflow = generalDebtWorkflow;
         this.session = session;
+        if (paymentRecovery == null) paymentRecovery = new PortfolioPaymentRecovery(session, authorizationService);
+        restorePaymentRecovery();
+        if (pendingKey != null) {
+            paymentAmountField.setText(pendingAmount.toPlainString()); paymentMethodCombo.setValue(pendingPaymentMethod);
+        }
         requirePermission(Permission.VIEW_PORTFOLIO, "No tiene permiso para consultar la cartera.");
         requirePermission(Permission.VIEW_CUSTOMER, "No tiene permiso para consultar clientes.");
         this.canRegisterPayment = authorizationService.hasPermission(session, Permission.REGISTER_PAYMENT);
@@ -239,7 +276,7 @@ public class PortfolioController {
         requirePermission(Permission.VIEW_PORTFOLIO, "No tiene permiso para consultar la cartera.");
         requirePermission(Permission.VIEW_CUSTOMER, "No tiene permiso para consultar clientes.");
         if (customers == null) throw new IllegalArgumentException("La lista de clientes es obligatoria.");
-        String previousCustomerId = customerCombo.getValue() == null ? null : customerCombo.getValue().getId();
+        String previousCustomerId = customerCombo.getValue() == null ? pendingCustomerId : customerCombo.getValue().getId();
         List<Customer> debtors = customers.stream()
                 .filter(customer -> customer.getBalance().compareTo(BigDecimal.ZERO) > 0).toList();
         updatingView = true;
@@ -256,6 +293,8 @@ public class PortfolioController {
             generalDebtLabel.setText("Deuda general: —");
             aggregateDebtLabel.setText("Total pendiente: —");
             displayedGeneralBalance = null;
+            displayedHistoricalBalance = null;
+            historicalDebtLabel.setText("Saldo histórico abonable: —");
             selectedCustomerLabel.setText("Seleccione un cliente.");
             showSaleDetails(null);
             refreshPaymentPresentation();
@@ -280,6 +319,7 @@ public class PortfolioController {
         String destinationId;
         try {
             requirePermission(Permission.REGISTER_PAYMENT, "No tiene permiso para registrar abonos.");
+            restorePaymentRecovery();
             selected = salesTable.getSelectionModel().getSelectedItem();
             if (pendingKey == null && (selected == null || !lastQuerySucceeded))
                 throw new IllegalArgumentException("Seleccione una venta pendiente de una consulta vigente.");
@@ -295,12 +335,16 @@ public class PortfolioController {
             }
             if (pendingKey == null) {
                 pendingSaleId = selected.getId();
+                pendingCustomerId = selected.getCustomer().getId();
                 pendingCustomerDescription = selected.getCustomer().getName() + " · " + selected.getCustomer().getId();
                 pendingAmount = amount;
                 pendingPaymentMethod = method;
                 pendingKey = UUID.randomUUID().toString();
+                paymentRecovery.begin(session, authorizationService, new PortfolioPaymentRecovery.Intent(
+                        pendingSaleId, pendingCustomerId, pendingCustomerDescription, pendingAmount, pendingPaymentMethod, pendingKey));
             }
         } catch (RuntimeException failure) {
+            if (failure instanceof SecurityException && paymentRecovery != null) paymentRecovery.clear();
             messageLabel.setText("No se registró el abono: " + safeMessage(failure));
             refreshPaymentPresentation();
             return;
@@ -314,6 +358,7 @@ public class PortfolioController {
             confirmedSale = authorizationService.execute(session, Permission.REGISTER_PAYMENT,
                     () -> salesWorkflow.registerPayment(destinationId, amount, key, method));
         } catch (IllegalArgumentException rejected) {
+            paymentRecovery.complete(key);
             // Errores de dominio son rechazos definitivos antes de persistir el abono.
             pendingSaleId = null;
             pendingAmount = null;
@@ -330,6 +375,7 @@ public class PortfolioController {
             return;
         }
 
+        paymentRecovery.complete(key);
         pendingSaleId = null;
         pendingAmount = null;
         pendingPaymentMethod = null;
@@ -390,6 +436,14 @@ public class PortfolioController {
             if (pendingGeneralFingerprint != null && !pendingGeneralFingerprint.equals(fingerprint)) {
                 throw new IllegalStateException("Hay una operación general de resultado incierto. Reintente los "
                         + "mismos datos antes de iniciar otra operación.");
+            }
+            if (pendingGeneralFingerprint == null) {
+                if (!lastQuerySucceeded) throw new IllegalStateException("Actualice Cartera antes de registrar otra operación.");
+                if (payment) {
+                    BigDecimal available = historicalBalance(selected.getId());
+                    if (amount.signum() <= 0 || amount.compareTo(available) > 0)
+                        throw new IllegalArgumentException("El abono debe ser positivo y no superar el saldo histórico abonable.");
+                }
             }
             if (pendingGeneralKey == null) pendingGeneralKey = UUID.randomUUID().toString();
             if (generalDebtOperationKeyLabel != null) {
@@ -498,6 +552,8 @@ public class PortfolioController {
             showSaleDetails(null);
             aggregateDebtLabel.setText("Total pendiente: —");
             displayedGeneralBalance = null;
+            displayedHistoricalBalance = null;
+            historicalDebtLabel.setText("Saldo histórico abonable: —");
             refreshPaymentPresentation();
             salesDebtLabel.setText("Deuda de ventas: —");
             generalDebtLabel.setText("Deuda general: —");
@@ -539,11 +595,16 @@ public class PortfolioController {
                     ? "Inconsistencia: ventas superan el saldo agregado."
                     : "Deuda general: " + money(generalDebt));
             displayedGeneralBalance = generalDebt;
+            displayedHistoricalBalance = generalObligationsQuery == null ? null : historicalBalance(selected.getId());
+            historicalDebtLabel.setText(displayedHistoricalBalance == null
+                    ? "Saldo histórico abonable: no disponible; consulta no conectada."
+                    : "Saldo histórico abonable: " + money(displayedHistoricalBalance));
             if (generalDebtWorkflow != null) {
                 generalDebtMovementsTable.getItems().setAll(authorizationService.execute(session,
                         Permission.VIEW_PORTFOLIO, () -> generalDebtWorkflow.listMovements(selected.getId(),
                                 movementFromDatePicker.getValue(), movementThroughDatePicker.getValue(),
-                                movementCategoryFilterField.getText())));
+                                movementCategoryFilterField.getText())).stream()
+                        .filter(row -> row.obligationId() == null).toList());
             } else {
                 generalDebtMovementsTable.getItems().clear();
                 generalDebtMovementsTable.setPlaceholder(new Label("Historial general no conectado."));
@@ -571,6 +632,8 @@ public class PortfolioController {
         updatingView = false;
         lastQuerySucceeded = false;
         displayedGeneralBalance = null;
+        displayedHistoricalBalance = null;
+        historicalDebtLabel.setText("Saldo histórico abonable: no disponible");
         aggregateDebtLabel.setText("Total pendiente: no disponible");
         selectedCustomerLabel.setText("Consulta no disponible. Actualice Cartera.");
         showSaleDetails(null);
@@ -628,14 +691,21 @@ public class PortfolioController {
         paymentOperationStateLabel.setVisible(pendingKey != null);
         paymentOperationStateLabel.setManaged(pendingKey != null);
         Customer customer = customerCombo.getValue();
+        boolean historicalPaymentAvailable = lastQuerySucceeded && customer != null && displayedHistoricalBalance != null
+                && displayedHistoricalBalance.signum() > 0;
+        payGeneralDebtButton.setDisable(!allowed || generalDebtWorkflow == null
+                || (pendingGeneralFingerprint == null && !historicalPaymentAvailable));
         generalPaymentConfirmationLabel.setText(customer == null ? "Seleccione un cliente."
-                : "Destino: deuda general agregada de " + customer.getName() + " · " + customer.getId()
+                : "Destino: deuda histórica de " + customer.getName() + " · " + customer.getId()
+                    + "\nDeuda general agregada: " + (displayedGeneralBalance == null ? "No disponible" : money(displayedGeneralBalance))
+                    + "\nSaldo histórico abonable: " + (displayedHistoricalBalance == null ? "No disponible" : money(displayedHistoricalBalance))
                     + "\nImporte solicitado: " + requestedAmount(generalDebtAmountField.getText())
                     + " · Medio del abono: " + methodName(generalDebtPaymentMethodCombo.getValue())
-                    + "\nSaldo general resultante del abono: " + resultingBalance(displayedGeneralBalance,
-                            generalDebtAmountField.getText(), pendingGeneralKey == null
+                    + "\nSaldo histórico resultante del abono: " + resultingBalance(displayedHistoricalBalance,
+                            generalDebtAmountField.getText(), lastQuerySucceeded && pendingGeneralKey == null
                                     && generalDebtPaymentMethodCombo.getValue() != null)
-                    + "\nNo se selecciona ni se liquida un cargo individual.");
+                    + "\nLas obligaciones individuales requieren un abono dirigido; no se pagan desde este formulario."
+                    + "\nRegistrar deuda crea un cargo histórico, no una obligación individual.");
     }
 
     /** Estimación visual sobre el saldo consultado; el flujo vuelve a validar al escribir. */
