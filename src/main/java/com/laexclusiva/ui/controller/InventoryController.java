@@ -12,13 +12,11 @@ import com.laexclusiva.service.InventoryService;
 import com.laexclusiva.service.ProductService;
 import com.laexclusiva.service.ProductImageStore;
 import java.io.IOException;
-import java.io.ByteArrayInputStream;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.fxml.FXML;
-import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
@@ -36,6 +34,7 @@ import javafx.util.StringConverter;
 public class InventoryController {
     @FXML private TableView<ProductStock> inventoryTable;
     @FXML private TableColumn<ProductStock, String> productIdColumn;
+    @FXML private TableColumn<ProductStock, BeerProduct> productPhotoColumn;
     @FXML private TableColumn<ProductStock, String> productNameColumn;
     @FXML private TableColumn<ProductStock, Integer> stockColumn;
     @FXML private TableColumn<ProductStock, Integer> basketsColumn;
@@ -65,12 +64,16 @@ public class InventoryController {
     @FXML private ImageView productImagePreview;
     @FXML private Label productImageStatus;
     @FXML private Button chooseProductImageButton;
+    @FXML private Button enlargeProductImageButton;
 
     private ProductService products;
     private InventoryService inventory;
     private UserSession session;
     private AuthorizationService authorizationService;
     private ProductImageStore productImageStore = ProductImageStore.fromEnvironment();
+
+    private ProductPhotoSupport.Loader photoLoader = new ProductPhotoSupport.AsyncLoader(productImageStore);
+    private ProductPhotoSupport.Presenter photoPresenter;
 
     /** Inyecta la autoridad actual que se revalida en cada acción de inventario. */
     public void setAuthorizationService(AuthorizationService authorizationService) {
@@ -81,6 +84,10 @@ public class InventoryController {
 
     @FXML
     private void initialize() {
+        photoPresenter = new ProductPhotoSupport.Presenter(productImagePreview, productImageStatus,
+                enlargeProductImageButton, photoLoader, false);
+        productPhotoColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().product()));
+        productPhotoColumn.setCellFactory(column -> new ProductPhotoSupport.ThumbnailCell<>(photoLoader));
         productIdColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().product().getId()));
         productNameColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().product().getName()));
         stockColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().stock().totalUnits()));
@@ -326,6 +333,9 @@ public class InventoryController {
     void setProductImageStore(ProductImageStore store) {
         if (store == null) throw new IllegalArgumentException("El almacén de imágenes es obligatorio.");
         this.productImageStore = store;
+        photoLoader = new ProductPhotoSupport.AsyncLoader(store);
+        photoPresenter.setLoader(photoLoader);
+        productPhotoColumn.setCellFactory(column -> new ProductPhotoSupport.ThumbnailCell<>(photoLoader));
     }
 
     private String containerGroupValue() {
@@ -335,34 +345,19 @@ public class InventoryController {
     }
 
     private void showProductImage(BeerProduct product) {
-        if (product == null || product.getImageFilename() == null) {
-            productImagePreview.setImage(null);
-            productImageStatus.setText("Sin fotografía");
-            return;
-        }
-        var bytes = productImageStore.readImage(product.getImageFilename());
-        if (bytes.isEmpty()) {
-            showUnavailableProductImage();
-            return;
-        }
+        photoPresenter.show(product);
+    }
+
+    /** La ampliación solo consulta una fotografía y vuelve a comprobar el permiso vigente. */
+    @FXML
+    private void handleEnlargeProductImage() {
         try {
-            Image image = new Image(new ByteArrayInputStream(bytes.get()), 240, 160, true, true);
-            if (image.isError()) {
-                showUnavailableProductImage();
-                return;
-            }
-            productImagePreview.setImage(image);
-            productImageStatus.setText(product.getName());
-        } catch (RuntimeException failure) {
-            showUnavailableProductImage();
+            requirePermission(Permission.VIEW_CATALOG, "No tiene permiso para consultar el catálogo.");
+            photoPresenter.enlarge(productImagePreview.getScene() == null ? null : productImagePreview.getScene().getWindow());
+        } catch (RuntimeException denied) {
+            messageLabel.setText("No se pudo abrir la fotografía. Compruebe su sesión.");
         }
     }
-
-    private void showUnavailableProductImage() {
-        productImagePreview.setImage(null);
-        productImageStatus.setText("Fotografía no disponible o alterada");
-    }
-
     private static int parseNonNegative(String value, String field) {
         int parsed = Integer.parseInt(value.trim());
         if (parsed < 0) throw new IllegalArgumentException("Las " + field + " no pueden ser negativas.");
