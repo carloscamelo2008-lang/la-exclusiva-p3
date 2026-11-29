@@ -221,8 +221,8 @@ public final class CollectionsController {
         try {
             byte[] pdf = assistant.statementPdf(session, customerId);
             java.nio.file.Path file = reportStore.save(customerId, LocalDate.now(), pdf);
-            messageLabel.setText("Estado de cuenta guardado en " + file
-                    + ". Documento informativo; no es factura electrónica DIAN.");
+            messageLabel.setText("Estado de cuenta guardado.\nRuta: " + file
+                    + "\nDocumento informativo; no es factura electrónica DIAN.");
         } catch (RuntimeException | IOException failure) {
             showSafeFailure("No se pudo generar el estado de cuenta.", failure);
         }

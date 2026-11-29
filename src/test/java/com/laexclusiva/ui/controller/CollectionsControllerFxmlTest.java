@@ -200,6 +200,7 @@ class CollectionsControllerFxmlTest {
             services.customers().addDebtToCustomer("collection-pdf-customer", new BigDecimal("12000.00"));
             FXMLLoader loader = load();
             CollectionsController controller = loader.getController();
+            javafx.scene.Scene scene = new javafx.scene.Scene((Parent) loader.getRoot(), 800, 600);
             controller.configure(services.collectionAssistant(), services.administrativeAudit(),
                     services.customers().getAllCustomers(), admin, services.authorization());
             controller.setReportStore(new com.laexclusiva.service.AccountStatementReportStore(reportDirectory));
@@ -213,8 +214,17 @@ class CollectionsControllerFxmlTest {
                 byte[] bytes = java.nio.file.Files.readAllBytes(pdf);
                 assertTrue(bytes.length > 100);
                 assertEquals("%PDF-", new String(bytes, 0, 5, java.nio.charset.StandardCharsets.US_ASCII));
-                assertTrue(((javafx.scene.control.Label) loader.getNamespace().get("messageLabel"))
-                        .getText().contains(pdf.toString()));
+                var message = (javafx.scene.control.Label) loader.getNamespace().get("messageLabel");
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+                assertTrue(message.isWrapText());
+                assertTrue(message.getParent() instanceof javafx.scene.layout.VBox,
+                        "La ruta se presenta debajo de los botones en una fila de ancho completo.");
+                assertTrue(message.getWidth() > 600 && message.getWidth() <= 760,
+                        "El texto debe usar el ancho disponible a 800×600: " + message.getWidth());
+                assertTrue(message.getText().contains("\nRuta: " + pdf));
+                assertTrue(message.prefHeight(message.getWidth()) > message.getFont().getSize() * 1.5,
+                        "La ruta debe ocupar más de una línea cuando la ventana es estrecha.");
             }
             return null;
         });
