@@ -37,11 +37,11 @@ El punto de entrada predeterminado inicia JavaFX:
 mvn exec:java
 ```
 
-El arranque comercial selecciona PostgreSQL por defecto; configure `LAEXCLUSIVA_DB_URL`, `LAEXCLUSIVA_DB_USER` y `LAEXCLUSIVA_DB_PASSWORD` antes de abrir la aplicación. `LAEXCLUSIVA_PERSISTENCE_MODE=memory` solo tiene efecto cuando se elige explícitamente. Si PostgreSQL, sus credenciales o el esquema requerido no están disponibles, la aplicación muestra un error seguro y no cambia a memoria. En el primer arranque de una base vacía, el administrador inicial se aprovisiona con `LAEXCLUSIVA_INITIAL_ADMIN_USERNAME` (opcional, por defecto `admin`) y `LAEXCLUSIVA_INITIAL_ADMIN_PASSWORD`, que debe cumplir la política. El alta no reemplaza usuarios existentes.
+Configura `LAEXCLUSIVA_DB_URL`, `LAEXCLUSIVA_DB_USER` y `LAEXCLUSIVA_DB_PASSWORD` antes de abrir la aplicación. El arranque comercial exige PostgreSQL con un destino único en `localhost` o `127.0.0.1`, una URL sin parámetros y un esquema verificado hasta V115. Si la verificación falla, la pantalla de arranque ofrece **Reintentar** y **Salir**. En una base sin cuentas, el asistente solicita usuario, contraseña y confirmación antes de mostrar el login. Una cuenta desactivada también impide reabrir el alta inicial.
 
 Las fotografías opcionales se almacenan fuera de PostgreSQL en `%USERPROFILE%\La Exclusiva\Productos` (`LAEXCLUSIVA_PRODUCT_IMAGES_DIR`). Los informes PDF se guardan en `%USERPROFILE%\La Exclusiva\Reportes` (`LAEXCLUSIVA_REPORTS_DIR`). Ambas carpetas deben incluirse en el respaldo; el arranque no aplica V113/V114.
 
-La aplicación comercial no ofrece un modo demo, no precarga productos ni crea cuentas ficticias. El modo `memory` queda disponible como composición explícita para pruebas automatizadas o recorridos controlados; los fixtures de catálogo y usuarios están bajo `src/test` y no se incorporan al JAR comercial. PostgreSQL sigue siendo el modo predeterminado y requiere configuración válida.
+El modo `memory` queda disponible como composición interna para pruebas automatizadas o recorridos controlados. El arranque comercial usa exclusivamente PostgreSQL y tiene desactivados el envío y la simulación de correo.
 
 ## Seleccionar PostgreSQL
 

@@ -183,7 +183,7 @@ def java_tests(cycle):
         "missing": sorted(expected_suites - executed), "unexpected": sorted(executed - expected_suites)}
     assert all(totals[key] == 0 for key in ("failures", "errors", "skipped")), totals
     if scenario == "commercial":
-        assert totals["tests"] == 3, "Deben ejecutarse los tres casos del verificador comercial."
+        assert totals["tests"] == 4, "Deben ejecutarse la verificación comercial y el alta inicial."
     assert code == 0 and "BUILD SUCCESS" in output.stdout
     (EVIDENCE / "surefire-reports").rename(EVIDENCE / (cycle + "-surefire"))
     print(cycle + " Java 17: " + json.dumps(totals), flush=True)

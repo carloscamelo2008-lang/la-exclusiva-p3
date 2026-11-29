@@ -3,14 +3,25 @@ package com.laexclusiva.ui;
 import com.laexclusiva.repository.UserRepository;
 import com.laexclusiva.service.AuthenticationService;
 import com.laexclusiva.ui.controller.LoginController;
+import com.laexclusiva.ui.controller.StartupErrorController;
+import com.laexclusiva.ui.controller.InitialAdministratorController;
+import com.laexclusiva.persistence.jdbc.PostgresStartupVerifier.VerificationException;
 import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.concurrent.Task;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.stage.Stage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import javafx.scene.control.Alert;
+import java.util.Arrays;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
+import javafx.geometry.Pos;
+import javafx.scene.control.Label;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.layout.VBox;
 
 /** Punto de entrada JavaFX que selecciona una única composición de persistencia. */
 public class App extends Application {
@@ -52,10 +63,7 @@ public class App extends Application {
     }
 
     public void processInitialization() {
-        if (applicationServices == null) {
-            applicationServices = ApplicationServices.fromEnvironment();
-        }
-        ApplicationServices selected = applicationServices;
+        ApplicationServices selected = services();
         if (selected.identity().users().findAll().isEmpty()) {
             String initialAdminPass = System.getenv("LAEXCLUSIVA_INITIAL_ADMIN_PASSWORD");
             String initialUsername = System.getenv().getOrDefault("LAEXCLUSIVA_INITIAL_ADMIN_USERNAME", "admin");
@@ -69,29 +77,102 @@ public class App extends Application {
 
     @Override
     public void start(Stage primaryStage) throws Exception {
-        try {
-            if (!compositionSelectedForStartup) {
-                // La configuración normal usa PostgreSQL; memoria solo se elige explícitamente.
-                applicationServices = ApplicationServices.fromEnvironment();
-                compositionSelectedForStartup = true;
-            }
+        if (compositionSelectedForStartup) {
+            // Las composiciones inyectadas conservan su ruta interna para pruebas.
             processInitialization();
             showLogin(primaryStage);
-        } catch (RuntimeException startupFailure) {
-            showStartupFailure(primaryStage, startupFailure);
+            return;
+        }
+        startCommercial(primaryStage);
+    }
+
+    private record StartupResult(ApplicationServices services, boolean needsAdministrator) { }
+
+    private void startCommercial(Stage stage) {
+        applicationServices = null;
+        var progress = new VBox(14, new ProgressIndicator(), new Label("Verificando PostgreSQL…"));
+        progress.setAlignment(Pos.CENTER);
+        progress.getStyleClass().add("login-content");
+        showStartupScene(stage, "Verificando el arranque", progress);
+        runInBackground(() -> {
+            var selected = ApplicationServices.commercialFromEnvironment(System.getenv());
+            return new StartupResult(selected, selected.identity().needsInitialAdministrator());
+        }, result -> {
+            applicationServices = result.services();
+            try {
+                if (result.needsAdministrator()) showInitialAdministrator(stage);
+                else showLogin(stage);
+            } catch (IOException failure) {
+                showStartupFailure(stage, failure);
+            }
+        }, failure -> showStartupFailure(stage, failure));
+    }
+
+    private void showStartupFailure(Stage stage, Throwable failure) {
+        applicationServices = null;
+        String message = failure instanceof VerificationException verification
+                ? switch (verification.getFailure()) {
+                    case CONNECTION_FAILED -> "No se pudo conectar con PostgreSQL local. Comprueba que el servicio esté activo.";
+                    case INCOMPATIBLE_SCHEMA -> "El esquema comercial es incompatible. Comprueba que estén aplicadas las migraciones hasta V115.";
+                    case INSUFFICIENT_PRIVILEGES -> "El usuario de PostgreSQL no tiene los permisos mínimos requeridos.";
+                }
+                : failure instanceof IllegalArgumentException
+                    ? "Revisa el modo PostgreSQL, la URL local y las credenciales de la aplicación."
+                    : "No se pudo completar el arranque comercial. Comprueba el servicio y la configuración de PostgreSQL.";
+        try {
+            var loader = new FXMLLoader(getClass().getResource("/com/laexclusiva/ui/fxml/startup_error_view.fxml"));
+            Parent root = loader.load();
+            StartupErrorController controller = loader.getController();
+            controller.configure(message, () -> startCommercial(stage), Platform::exit);
+            showStartupScene(stage, "Arranque bloqueado", root);
+        } catch (IOException unavailable) {
+            Platform.exit();
         }
     }
 
-    private static void showStartupFailure(Stage stage, RuntimeException failure) {
-        String message = failure instanceof IllegalArgumentException
-                ? "No se pudo iniciar La Exclusiva. Revisa LAEXCLUSIVA_PERSISTENCE_MODE, la URL y las credenciales de PostgreSQL, y que las migraciones requeridas estén aplicadas."
-                : "No se pudo conectar con PostgreSQL o validar su esquema. Comprueba que el servicio esté activo y que la base local esté preparada. No se modificó el esquema automáticamente.";
-        Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle("No se pudo iniciar La Exclusiva");
-        alert.setHeaderText("Revisa la configuración comercial");
-        alert.setContentText(message);
-        alert.showAndWait();
-        stage.close();
+    private void showInitialAdministrator(Stage stage) throws IOException {
+        var loader = new FXMLLoader(getClass().getResource("/com/laexclusiva/ui/fxml/initial_administrator_view.fxml"));
+        Parent root = loader.load();
+        InitialAdministratorController controller = loader.getController();
+        var identity = services().identity();
+        controller.configure((username, password) -> runInBackground(() -> {
+            try {
+                return identity.bootstrapInitialAdministrator(username, new String(password));
+            } finally {
+                Arrays.fill(password, '\0');
+            }
+        }, created -> {
+            try {
+                // Si otra instancia ya creó una cuenta, ambos caminos continúan al login.
+                showLogin(stage);
+            } catch (IOException failure) {
+                showStartupFailure(stage, failure);
+            }
+        }, failure -> controller.showFailure(failure instanceof IllegalArgumentException
+                ? "Revisa el nombre de usuario y la política de contraseñas."
+                : "No se pudo confirmar el alta. Si ya se creó una cuenta, el próximo intento abrirá el login.")));
+        showStartupScene(stage, "Primer administrador", root);
+    }
+
+    private void showStartupScene(Stage stage, String title, Parent root) {
+        var scene = new Scene(root, 540, 450);
+        scene.getStylesheets().add(getClass().getResource("/com/laexclusiva/ui/css/theme.css").toExternalForm());
+        stage.setTitle("La Exclusiva · " + title);
+        stage.setMinWidth(400);
+        stage.setMinHeight(370);
+        stage.setScene(scene);
+        stage.show();
+    }
+
+    private static <T> void runInBackground(Callable<T> operation, Consumer<T> success, Consumer<Throwable> failure) {
+        Task<T> task = new Task<>() {
+            @Override protected T call() throws Exception { return operation.call(); }
+        };
+        task.setOnSucceeded(event -> success.accept(task.getValue()));
+        task.setOnFailed(event -> failure.accept(task.getException()));
+        Thread worker = new Thread(task, "la-exclusiva-arranque");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private void showLogin(Stage primaryStage) throws IOException {

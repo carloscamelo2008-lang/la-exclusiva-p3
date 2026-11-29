@@ -56,7 +56,7 @@ case "${LAB_SCENARIO:-identity}" in
     ;;
   commercial)
     mvn -o \
-      '-Dtest=PostgresStartupVerifierIntegrationTest' \
+      '-Dtest=PostgresStartupVerifierIntegrationTest,CommercialBootstrapPostgresIntegrationTest' \
       -Dlaexclusiva.test.postgres.commercialDeployment=true test
     ;;
   *)
