@@ -1066,9 +1066,10 @@ preparación. La repetición completa pasó. No se utilizaron bases persistentes
 
 El rol aplicativo requiere `UPDATE (image_filename)` y no `UPDATE` de toda `beer_product`. Un smoke
 test PostgreSQL usa un login de privilegios mínimos para guardar y volver a consultar la referencia,
-y comprueba que se rechazan escrituras sobre otras columnas. El resultado real queda pendiente de
-la corrida del laboratorio aislado tras publicar esta revisión; las pruebas locales omitieron el
-acceso PostgreSQL al no recibir configuración y no se conectaron a bases existentes.
+y comprueba que se rechazan escrituras sobre otras columnas. Los dos laboratorios efímeros de CI
+del HEAD `74346e7def62c027b8d14a3670a467a3fabe3925` pasaron 122/122 pruebas PostgreSQL reales cada
+uno, incluidas las 3/3 pruebas comerciales del smoke de permisos e imagen. Las pruebas locales
+omitieron el acceso PostgreSQL al no recibir configuración y no se conectaron a bases existentes.
 
 La migración V114 ejecuta en una única transacción la creación de `image_filename`, su restricción
 y su comentario. La escritura local prepara una imagen en archivo temporal del mismo directorio y
@@ -1080,5 +1081,7 @@ esta tarea.
 Con JDK 17.0.18 y Maven 3.10.0, las regresiones dirigidas terminaron con 48 casos: 45 aprobados,
 cero fallidos, cero errores y 3 omitidos por falta de PostgreSQL local. `mvn clean verify` terminó
 BUILD SUCCESS con 940 casos: 869 aprobados, cero fallidos, cero errores y 71 omitidos; estas
-omisiones no se cuentan como pruebas PostgreSQL aprobadas. El laboratorio de CI debe aportar la
-evidencia PostgreSQL real antes de dar esa validación por completada.
+omisiones no se cuentan como pruebas PostgreSQL aprobadas. En CI, los dos eventos (PR y push)
+completaron su laboratorio PostgreSQL efímero con 122 pruebas aprobadas, cero fallidas, cero errores
+y cero omitidas cada uno; las imágenes de PostgreSQL 18 y Java 17 se fijaron por digest. Esta es la
+evidencia de integración real para esta revisión.

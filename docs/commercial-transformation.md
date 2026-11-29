@@ -157,5 +157,9 @@ Los nueve commits anteriores y las cuatro correcciones descritas permanecen en e
   ruta larga en resoluciones estrechas sin rehacer el diseño del informe.
 - Verificación local JDK 17.0.18/Maven 3.10.0: pruebas dirigidas 45 aprobadas, 3 PostgreSQL omitidas;
   `mvn clean verify`: 940 casos, 869 aprobados, cero fallidos/errores y 71 omitidos. No se utilizó
-  ni modificó una base local. La validación PostgreSQL real de esta revisión queda pendiente del
-  laboratorio de CI y se registrará con su ejecución efectiva.
+  ni modificó una base local.
+- En los dos eventos CI de este HEAD, Maven Build aprobó 940 casos cada vez (869 aprobados, 0
+  fallidos, 0 errores, 71 omitidos). Cada laboratorio aislado de PostgreSQL 18/Java 17 ejecutó
+  122/122 pruebas reales, incluidas 3/3 pruebas del smoke comercial con permisos por columna y
+  persistencia de la referencia de foto. Los cuatro checks (PR y push) terminaron en éxito. Las
+  bases de laboratorio fueron efímeras y se destruyeron; no se usaron bases persistentes.

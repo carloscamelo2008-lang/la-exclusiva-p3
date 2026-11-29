@@ -158,6 +158,8 @@ la copia del laboratorio se corrigió y una regresión valida que incluya el wor
 En esta rama V114 agrupa `ALTER TABLE` para `beer_product.image_filename`, la restricción
 `ck_beer_product_image_filename` y el comentario en `BEGIN`/`COMMIT`. No se modifican migraciones
 anteriores. El permiso aplicativo complementario se concede por columna (`UPDATE (image_filename)`)
-en `database/README.md`; el smoke del rol aplicativo debe verificar la operación permitida y el
-rechazo de escrituras en columnas restantes. La aplicación de V114 en esta revisión se limita al
-laboratorio efímero de CI y no debe repetirse sobre una base existente.
+en `database/README.md`; el smoke del rol aplicativo verifica la operación permitida y el rechazo de
+escrituras en columnas restantes. Los laboratorios efímeros de CI del HEAD
+`74346e7def62c027b8d14a3670a467a3fabe3925` aplicaron y verificaron V114 bajo PostgreSQL 18; ambos
+terminaron 122/122 pruebas PostgreSQL aprobadas. El resultado no autoriza repetir la migración en
+una base persistente.

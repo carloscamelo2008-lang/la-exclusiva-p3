@@ -634,5 +634,8 @@ El rol aplicativo que actualiza fotografías necesita únicamente `UPDATE (image
 el privilegio de columna mediante `has_column_privilege`, y el smoke test inicia sesión como el rol
 aplicativo temporal, guarda y consulta una referencia ficticia, y confirma que no puede actualizar
 el nombre del producto ni la tabla en general. El fixture se limita a su producto y rol propios.
-La corrida local no tuvo variables de PostgreSQL, por lo que esta comprobación queda pendiente del
-laboratorio PostgreSQL efímero de CI; no se infiere su éxito de las pruebas simuladas.
+La corrida local no tuvo variables de PostgreSQL y omitió esta integración. En los dos laboratorios
+efímeros de CI del HEAD `74346e7def62c027b8d14a3670a467a3fabe3925`, el escenario comercial ejecutó
+3/3 pruebas con PostgreSQL 18 y Java 17. El smoke con login aplicativo guardó y volvió a consultar
+la referencia, y verificó la denegación de actualizaciones a otras columnas. Ambos laboratorios
+completaron 122/122 pruebas PostgreSQL reales y fueron destruidos al finalizar.
