@@ -122,3 +122,12 @@
 .photo-large-frame { -fx-background-color: white; -fx-border-color: #e6bc53;
     -fx-border-radius: 12; -fx-padding: 12; }
 .photo-dialog { -fx-background-color: #f2f6ff; }
+
+/* Secciones de venta; conservan los controles y el flujo comercial existente. */
+.sales-section { -fx-background-color: white; -fx-padding: 14; -fx-background-radius: 12;
+    -fx-border-color: #d5e3f5; -fx-border-radius: 12; }
+.sales-section-title { -fx-text-fill: #103c79; -fx-font-size: 16px; -fx-font-weight: bold; }
+.sales-help { -fx-text-fill: #425c7c; }
+.sales-role { -fx-text-fill: #103c79; -fx-font-weight: bold; }
+.sales-notice { -fx-text-fill: #654b08; -fx-background-color: #fff6db; -fx-padding: 8;
+    -fx-background-radius: 6; }
