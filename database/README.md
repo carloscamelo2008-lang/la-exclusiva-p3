@@ -1,16 +1,18 @@
 # PostgreSQL y JDBC
 
-La aplicación puede usar PostgreSQL mediante JDBC en modo explícito. JavaFX y el modo `memory` siguen disponibles sin conexión a la base. Las conexiones productivas y de pruebas usan variables distintas para reducir el riesgo de apuntar a una base equivocada.
+La operación comercial usa PostgreSQL mediante JDBC y falla cerrada si faltan configuración, conexión o esquema. El modo `memory` se reserva para pruebas y recorridos controlados explícitamente; nunca se elige por omisión. Las conexiones productivas y de pruebas usan variables distintas para reducir el riesgo de apuntar a una base equivocada.
 
 ## Configuración
 
 | Variable | Uso |
 |---|---|
-| `LAEXCLUSIVA_PERSISTENCE_MODE` | `memory` (predeterminado) o `postgres` para la aplicación |
+| `LAEXCLUSIVA_PERSISTENCE_MODE` | `postgres` (predeterminado); `memory` únicamente por selección explícita |
 | `LAEXCLUSIVA_DB_URL` | URL de la base a la que se conectará la aplicación |
 | `LAEXCLUSIVA_TEST_DB_URL` | URL exclusiva para pruebas de integración; valida el nombre `la_exclusiva_test` |
 | `LAEXCLUSIVA_DB_USER` | Usuario PostgreSQL |
 | `LAEXCLUSIVA_DB_PASSWORD` | Contraseña PostgreSQL, solo en el entorno del proceso |
+| `LAEXCLUSIVA_PRODUCT_IMAGES_DIR` | Carpeta local persistente de fotografías PNG/JPEG content-addressed |
+| `LAEXCLUSIVA_REPORTS_DIR` | Carpeta local persistente de estados de cuenta PDF |
 
 Ejemplos de nombres de base (no copiar una URL de desarrollo al proceso de pruebas):
 
@@ -32,6 +34,7 @@ Para las pruebas automatizadas, define `LAEXCLUSIVA_TEST_DB_URL` con la base ais
 
 ## Migraciones
 
+Las migraciones son SQL versionado, no se ejecutan automáticamente al iniciar la aplicación. El conjunto actual del repositorio incluye `V001`, `V002`, `V004` y `V100`–`V114`; los saltos de numeración son intencionales. La ruta aplicada por el laboratorio se declara en `database/validation/identity/application.psql`; los requisitos de cada versión están en sus encabezados y en el [contrato JDBC](jdbc-integration-contract.md). Antes de aplicar una migración, verifica manualmente el servidor, el nombre de base y el estado de esquema. No repitas una versión ya aplicada. Para pruebas que puedan insertar o limpiar fixtures, utiliza exclusivamente una base ficticia y aislada `la_exclusiva_test` o el laboratorio efímero de CI.
 ### Instalación comercial y rol aplicativo
 
 En una base local nueva, con el esquema `public` vacío, confirma el servidor, puerto,
@@ -41,15 +44,17 @@ base y rol instalador. Desde la raíz del repositorio ejecuta:
 psql -X -h localhost -p 5432 -U rol_instalador -d la_exclusiva -f database/deployment/install.psql
 ```
 
-El instalador aplica las 16 migraciones en orden y registra el conjunto en
-`public.schema_migration`. La cobertura actual de `develop` llega hasta
-`V112`. Este contrato es incompatible con el esquema combinado del PR #31.
-`V113__retire_customer_credit_limit.sql` renombra `customer.credit_limit` a
-`customer.legacy_credit_limit` y `V114` agrega `beer_product.image_filename`.
-Antes de usar el instalador comercial final, actualiza `install.psql` y
-`PostgresStartupVerifier` para ambas migraciones y ejecuta la regresión
-sobre el esquema combinado. Consulta [el procedimiento de respaldo y
-actualización](migrations/README.md) antes de intervenir una base existente.
+El instalador aplica las 18 migraciones en el orden comprobado, termina en
+`V114` y registra cada versión una sola vez en `public.schema_migration`.
+Conserva el orden anterior de las 16 primeras y agrega V113 y V114 después de
+V112. La precondición de esquema vacío y `ON_ERROR_STOP` hacen que rechace
+bases preexistentes y se detenga ante un error. Las migraciones conservan sus
+transacciones individuales; si una falla después de otras ya confirmadas, la
+ejecución se detiene y el historial final no se registra. No reintentes el
+instalador sobre esa base parcialmente aplicada. Consulta [el procedimiento
+de respaldo y actualización](migrations/README.md) antes de intervenir una
+base existente. Para operar, configura un rol aplicativo separado como se
+documenta a continuación.
 
 Como administrador PostgreSQL, crea un rol de inicio de sesión dedicado, sin
 superusuario, creación de bases, creación de roles ni membresía en el rol dueño.
@@ -74,6 +79,7 @@ GRANT SELECT, INSERT ON public.beer_product, public.sale, public.sale_line,
     public.sale_payment, public.customer_general_debt_movement, public.stock_movement,
     public.cash_movement, public.goods_receipt, public.goods_receipt_line,
     public.customer_collection_follow_up, public.administrative_audit_event TO la_exclusiva_app;
+GRANT UPDATE (image_filename) ON public.beer_product TO la_exclusiva_app;
 GRANT UPDATE (id) ON public.sale TO la_exclusiva_app;
 ```
 
@@ -83,7 +89,7 @@ GRANT UPDATE (id) ON public.sale TO la_exclusiva_app;
 | `customer` | SELECT, INSERT, UPDATE, DELETE | Mantener clientes y saldos, y eliminar según las reglas del repositorio |
 | `user_account` | SELECT, INSERT, UPDATE | Gestionar cuentas, estado y credenciales |
 | `seller` | SELECT, INSERT, UPDATE | Registrar, consultar y cambiar el estado |
-| `beer_product` | SELECT, INSERT | Registrar productos y consultar el catálogo |
+| `beer_product` | SELECT, INSERT, UPDATE (`image_filename`) | Registrar y consultar productos; actualizar únicamente la referencia de fotografía |
 | `product_price` | SELECT, INSERT, UPDATE | Registrar y modificar precios |
 | `inventory_item` | SELECT, INSERT, UPDATE | Crear, consultar y ajustar existencias |
 | `stock_movement` | SELECT, INSERT | Registrar y consultar movimientos de inventario |
@@ -104,42 +110,79 @@ GRANT UPDATE (id) ON public.sale TO la_exclusiva_app;
 
 `UPDATE (id)` permite el `SELECT … FOR UPDATE` de Ventas. PostgreSQL también
 permite actualizar esa columna con la misma concesión. El repositorio la
-utiliza únicamente para bloquear la fila y serializar los abonos.
-Antes de producción, es obligatorio agregar y probar un trigger
-`BEFORE UPDATE OF id ON public.sale` que rechace la operación cuando
-`NEW.id IS DISTINCT FROM OLD.id`. Así se protege la clave primaria sin
-interferir con el bloqueo de los abonos. Este PR registra la mitigación
-pendiente y mantiene el esquema en V112.
+utiliza únicamente para bloquear la fila y serializar los abonos, pero ese
+privilegio por sí solo no impide cambiar la clave primaria. Sigue pendiente
+proponer, revisar e implementar un trigger `BEFORE UPDATE OF id ON public.sale`
+que rechace cambios cuando `NEW.id IS DISTINCT FROM OLD.id`, y probarlo con el
+rol aplicativo. No se ha creado esa migración ni debe considerarse protegida
+esa operación en producción hasta completar la mitigación.
 
 La baja operativa de usuarios pasa por `UserManagementService.setActive(..., false)`
-y `UserRepositoryJdbc.update(...)`, que persiste `active = false`. No hay un
-flujo operativo PostgreSQL que invoque `UserRepositoryJdbc.delete()`. El
-método existe por el contrato de `UserRepository` y sus pruebas aisladas.
-La única llamada desde código de aplicación compensa un alta de cuentas demo
-en memoria. En producción el rol aplicativo debe carecer de `DELETE` sobre
-`public.user_account`.
+y `UserRepositoryJdbc.update(...)`, que persiste `active = false`. El método
+`UserRepositoryJdbc.delete()` existe por el contrato de `UserRepository` y sus
+pruebas aisladas, pero el rol aplicativo carece de `DELETE` sobre
+`public.user_account`; el producto comercial no crea cuentas demo.
 
 Si el rol ya recibió concesiones más amplias, revoca las sobrantes antes de
 aplicar esta matriz. `GRANT` agrega permisos y deja vigentes los anteriores.
 Comprueba también permisos efectivos heredados de `PUBLIC` u otras membresías.
 
 `PostgresStartupVerifier.verify()` valida la conexión, las tablas y columnas
-requeridas, el registro V112 o posterior y los permisos mínimos del usuario
-efectivo. El PR 1 entrega la infraestructura JDBC de invocación explícita.
-El arranque actual de `App` y `ApplicationServices` todavía carece de esta
-verificación automática. Su activación obligatoria antes de habilitar la
-sesión queda para el PR 2 (`feature/jesus-commercial-startup`). Los laboratorios
-de integración actuales aplican migraciones sin crear `schema_migration`.
+requeridas para el esquema final V114, la presencia explícita de V113 y V114 en
+`schema_migration` y los privilegios requeridos. La activación obligatoria del
+verificador antes de habilitar la sesión corresponde al siguiente PR de Jesús
+(`feature/jesus-commercial-startup`); esta rama lo mantiene como componente
+invocable, sin conectarlo al arranque.
 
-Las migraciones son SQL versionado, no se ejecutan automáticamente al iniciar la aplicación. El conjunto actual del repositorio incluye `V001`, `V002`, `V004` y `V100`–`V112`; los saltos de numeración son intencionales. La ruta aplicada por el laboratorio se declara en `database/validation/identity/application.psql`; los requisitos de cada versión están en sus encabezados y en el [contrato JDBC](jdbc-integration-contract.md). Antes de aplicar una migración, verifica manualmente el servidor, el nombre de base y el estado de esquema. No repitas una versión ya aplicada. Para pruebas que puedan insertar o limpiar fixtures, utiliza exclusivamente una base ficticia y aislada `la_exclusiva_test` o el laboratorio efímero de CI.
+El laboratorio de composición de la aplicación instala migraciones sin crear
+`schema_migration`; el escenario comercial separado ejecuta el instalador y
+comprueba el historial de las 18 versiones. Antes de ejecutar pruebas con
+escrituras, verifica servidor, base y esquema, y usa exclusivamente
+`la_exclusiva_test` en un laboratorio aislado.
+
+La validación del 2026-11-28 usó clústeres temporales PostgreSQL 18.6. El
+escenario de despliegue aplicó V001, V004, V002 y V100–V114, comprobó 18
+versiones sin duplicados, rechazó una segunda instalación en un esquema no
+vacío y pasó `PostgresStartupVerifierIntegrationTest` 3/3. Un clúster de
+aplicación separado ejecutó `mvn clean verify` con Java 17: 936 pruebas, 912
+aprobadas, cero fallidas, cero errores y 24 omitidas; Surefire confirma 47
+pruebas PostgreSQL reales aprobadas. Las omisiones no se contaron como éxitos;
+su detalle consta en `sales-jdbc-integration.md`.
 
 Las migraciones V107 y V108 agregan respectivamente preferencias/seguimiento de cobranza y auditoría administrativa. V109 añade identidad única del intento, propietario de instancia, evidencia cerrada del proveedor y estado de conciliación. También convierte los avisos históricos `SENDING` y `FAILED/PROVIDER_FAILED` a un estado incierto para evitar reenvíos posiblemente duplicados. Dependen de las tablas de cliente e identidad existentes. No alteran el historial de clientes, ventas ni pagos. No se ejecutaron migraciones locales como parte de esa implementación.
 
 V110 normaliza los teléfonos de clientes a dígitos ASCII, elimina espacios y el prefijo `+` de presentación, y crea el índice único `uq_customer_phone`. Antes de aplicarla, revisa los formatos históricos inválidos o los números que coincidan tras normalizar: la migración se revierte por completo si encuentra alguno. Las direcciones pueden repetirse.
 
-V111 agrega el cupo de crédito del cliente con valor inicial cero. Una venta con saldo pendiente exige que la deuda agregada más el nuevo importe financiado no supere el cupo configurado. El índice de ID normalizado conserva las claves históricas y requiere resolver previamente identificaciones equivalentes por espacios.
+V111 agregó cupos que fueron utilizados por una versión anterior para limitar ventas a crédito. V113 renombra esa columna a `legacy_credit_limit` y conserva sus valores; el campo deja de exponerse en el modelo y no limita el fiado nuevo, que se controla por el saldo de cada venta. El índice de ID normalizado conserva las claves históricas y requiere resolver previamente identificaciones equivalentes por espacios.
 
 V112 agrega vendedores activos, responsables de operaciones y el medio de pago de caja. Las filas históricas conservan `NULL` cuando no consta el actor o el medio. En caja manual se registra el medio elegido en la interfaz.
+
+V113 archiva sin borrar los valores existentes de cupo del cliente y renombra su restricción. No cambia IDs, clientes, ventas, saldos ni pagos. El arranque no la aplica: inclúyala en una ventana controlada de mantenimiento antes de actualizar el entorno comercial.
+
+V114 agrega una referencia opcional y validada a la fotografía local del producto. El archivo se guarda fuera de la base en el almacén portable configurado por `LAEXCLUSIVA_PRODUCT_IMAGES_DIR`; el arranque no aplica migraciones ni crea imágenes ficticias.
+
+## Respaldo y restauración
+
+Haz un respaldo antes de una migración y durante una ventana con la aplicación cerrada. Guarda los archivos fuera del repositorio, en una ubicación con acceso restringido. `pg_dump -Fc` produce un archivo de formato custom; `-W` solicita la contraseña de forma interactiva, por lo que no se incluye en el comando ni en el historial:
+
+```powershell
+pg_dump -Fc -h localhost -p 5432 -U usuario_local -W -d la_exclusiva `
+  -f 'D:\Respaldos\la_exclusiva-AAAA-MM-DD.dump'
+pg_restore --list 'D:\Respaldos\la_exclusiva-AAAA-MM-DD.dump'
+```
+
+La restauración de prueba debe hacerse en **una base nueva y vacía con otro nombre**, nunca sobre la base existente. Cree el destino solo tras verificar que ese nombre no existe y que el servidor es el local autorizado. No use `--clean`, `--create` ni comandos que eliminen objetos. Después restaure y compruebe las tablas con lectura:
+
+```powershell
+createdb -h localhost -p 5432 -U usuario_local -W la_exclusiva_restore_AAAA_MM_DD
+pg_restore -h localhost -p 5432 -U usuario_local -W `
+  --no-owner --no-privileges -d la_exclusiva_restore_AAAA_MM_DD `
+  'D:\Respaldos\la_exclusiva-AAAA-MM-DD.dump'
+psql -h localhost -p 5432 -U usuario_local -W -d la_exclusiva_restore_AAAA_MM_DD `
+  -c "SELECT current_database(), count(*) FROM public.customer"
+```
+
+El archivo PostgreSQL no incluye fotografías ni PDFs. Respalda por separado las carpetas configuradas por `LAEXCLUSIVA_PRODUCT_IMAGES_DIR` y `LAEXCLUSIVA_REPORTS_DIR` con la aplicación cerrada; conserva sus permisos y confidencialidad. Una restauración real debe ensayarse primero en el destino aislado y revisarse por Carlos. Este procedimiento está documentado, pero **esta rama no ejecutó `pg_dump`, `createdb` ni `pg_restore`**.
 
 ## Capas de persistencia
 

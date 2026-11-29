@@ -12,7 +12,10 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,7 +35,7 @@ class PostgresStartupVerifierTest {
             Map.entry("customer_collection_profile", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("customer_collection_reminder", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("sale", Set.of("SELECT", "INSERT", "UPDATE (id)")),
-            Map.entry("beer_product", Set.of("SELECT", "INSERT")),
+            Map.entry("beer_product", Set.of("SELECT", "INSERT", "UPDATE (image_filename)")),
             Map.entry("sale_line", Set.of("SELECT", "INSERT")),
             Map.entry("sale_payment", Set.of("SELECT", "INSERT")),
             Map.entry("stock_movement", Set.of("SELECT", "INSERT")),
@@ -65,16 +68,38 @@ class PostgresStartupVerifierTest {
     }
 
     @Test
-    void rejectsVersionBelowV112() {
+    void rejectsSchemaWithoutV113() {
         Fixture fixture = new Fixture();
-        fixture.versionCompatible = false;
+        fixture.v113Applied = false;
+        assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
+    }
+
+    @Test
+    void rejectsSchemaWithoutV114EvenIfV113IsApplied() {
+        Fixture fixture = new Fixture();
+        fixture.v114Applied = false;
         assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
     }
 
     @Test
     void rejectsMissingCriticalColumn() {
         Fixture fixture = new Fixture();
-        fixture.columns.put("customer", "id");
+        fixture.columns.get("customer").remove("legacy_credit_limit");
+        assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
+    }
+
+    @Test
+    void rejectsLegacyCreditLimitColumnAfterV113() {
+        Fixture fixture = new Fixture();
+        fixture.columns.get("customer").add("credit_limit");
+        var failure = assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
+        assertTrue(failure.getMessage().contains("customer.credit_limit"));
+    }
+
+    @Test
+    void rejectsMissingProductImageColumnAfterV114() {
+        Fixture fixture = new Fixture();
+        fixture.columns.get("beer_product").remove("image_filename");
         assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
     }
 
@@ -92,6 +117,14 @@ class PostgresStartupVerifierTest {
         fixture.grants.put("sale", Set.of("SELECT", "INSERT"));
         var failure = assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INSUFFICIENT_PRIVILEGES);
         assertTrue(failure.getMessage().contains("UPDATE (id) sobre public.sale"));
+    }
+
+    @Test
+    void rejectsMissingProductImageColumnUpdatePrivilege() {
+        Fixture fixture = new Fixture();
+        fixture.grants.put("beer_product", Set.of("SELECT", "INSERT"));
+        var failure = assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INSUFFICIENT_PRIVILEGES);
+        assertTrue(failure.getMessage().contains("UPDATE (image_filename) sobre public.beer_product"));
     }
 
     @Test
@@ -131,23 +164,25 @@ class PostgresStartupVerifierTest {
     }
 
     private static final class Fixture {
-        private final Map<String, String> columns = new LinkedHashMap<>();
+        private final Map<String, Set<String>> columns = new LinkedHashMap<>();
         private final Map<String, Set<String>> grants = new LinkedHashMap<>(MINIMUM_GRANTS);
         private final AtomicBoolean closed = new AtomicBoolean();
         private boolean valid = true;
-        private boolean versionCompatible = true;
+        private boolean v113Applied = true;
+        private boolean v114Applied = true;
         private boolean historyReadable = true;
 
         private Fixture() {
             for (String table : MINIMUM_GRANTS.keySet()) {
-                columns.put(table, "id");
+                columns.put(table, new LinkedHashSet<>(Set.of("id")));
             }
-            columns.put("schema_migration", "version");
-            columns.put("seller", "active");
-            columns.put("customer", "credit_limit");
-            columns.put("sale_payment", "received_by_user_id");
-            columns.put("customer_general_debt_movement", "received_by_user_id");
-            columns.put("stock_movement", "actor_user_id");
+            columns.get("schema_migration").add("version");
+            columns.get("seller").add("active");
+            columns.get("customer").add("legacy_credit_limit");
+            columns.get("beer_product").add("image_filename");
+            columns.get("sale_payment").add("received_by_user_id");
+            columns.get("customer_general_debt_movement").add("received_by_user_id");
+            columns.get("stock_movement").add("actor_user_id");
         }
 
         private PostgresStartupVerifier verifier() {
@@ -172,13 +207,16 @@ class PostgresStartupVerifierTest {
                 case "executeQuery" -> {
                     String sql = (String) args[0];
                     if (sql.contains("FROM pg_catalog.pg_class")) {
-                        yield rows(columns.entrySet().stream().map(entry -> {
-                            Set<String> permissions = grants.get(entry.getKey());
-                            return new Object[]{entry.getKey(), entry.getValue(),
+                        List<Object[]> catalogRows = new ArrayList<>();
+                        columns.forEach((table, tableColumns) -> tableColumns.forEach(column -> {
+                            Set<String> permissions = grants.get(table);
+                            catalogRows.add(new Object[]{table, column,
                                     permissions.contains("SELECT"), permissions.contains("INSERT"),
                                     permissions.contains("UPDATE"), permissions.contains("DELETE"),
-                                    permissions.contains("UPDATE (id)")};
-                        }).toArray(Object[][]::new));
+                                    column.equals("id") && permissions.contains("UPDATE (id)"),
+                                    column.equals("image_filename") && permissions.contains("UPDATE (image_filename)")});
+                        }));
+                        yield rows(catalogRows.toArray(Object[][]::new));
                     }
                     if (!sql.contains("FROM public.schema_migration")) {
                         throw new AssertionError(sql);
@@ -186,7 +224,7 @@ class PostgresStartupVerifierTest {
                     if (!historyReadable) {
                         throw new SQLException("Detalle interno", "42501");
                     }
-                    yield rows(new Object[][]{{versionCompatible}});
+                    yield rows(new Object[][]{{v113Applied && v114Applied}});
                 }
                 default -> throw new AssertionError(method);
             });

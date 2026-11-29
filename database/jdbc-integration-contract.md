@@ -318,7 +318,8 @@ Ejecutar V001 una sola vez desde pgAdmin Query Tool sobre una base vacía. Crea 
 ## Integración JavaFX y unidad de trabajo completa (2026-11-17)
 
 La rama `feature/full-jdbc-integration` añade una composición seleccionable mediante
-`LAEXCLUSIVA_PERSISTENCE_MODE=memory|postgres`; si falta la variable conserva `memory`. La
+`LAEXCLUSIVA_PERSISTENCE_MODE=memory|postgres`; si falta la variable selecciona `postgres`. El modo
+`memory` requiere selección explícita y se reserva para pruebas o recorridos controlados. La
 composición PostgreSQL crea un `JdbcConnectionProvider` y un `JdbcTransactionManager` compartidos
 por repositorios y ajustadores, sin abrir conexiones durante el arranque.
 
@@ -339,16 +340,17 @@ obsoletos sustituyan existencias. Ese endurecimiento se revisa como parte del PR
 
 Las pantallas JavaFX consultan productos, existencias, movimientos, clientes y vendedores; permiten
 registrar productos y sus tres precios, entradas de inventario, ventas por unidad/media canasta/
-canasta, pagos iniciales y abonos a ventas específicas. El modo en memoria conserva su catálogo y
-servicios anteriores. PostgreSQL se activa solo con configuración explícita.
+canasta, pagos iniciales y abonos a ventas específicas. La composición memory está vacía y solo se
+selecciona explícitamente para pruebas; el arranque comercial predeterminado usa PostgreSQL.
 
 Límites que requieren revisión antes de habilitarlo al equipo:
 
 - El login y las cuentas siguen en `InMemoryUserRepository`; no se conectó `user_account` ni se
   cambió el flujo de Daniel. Cuentas y asignación de vendedor no son persistentes.
 - La pantalla de ventas respeta `VIEW_SALES` y `VIEW_SELLERS`: un trabajador solo ve su propio
-  historial y solo puede usar su vendedor asignado. Si la cuenta no tiene `sellerId`, el selector
-  queda vacío; el usuario demo que crea `App` actualmente no tiene asignación y requiere revisión.
+  historial y solo puede usar su vendedor asignado. No se crean cuentas demo; el administrador
+  inicial se aprovisiona solo en una base vacía mediante las variables de configuración descritas
+  en README, y las cuentas QA pertenecen a fixtures de pruebas.
 - El formulario de catálogo usa `MANAGE_PRODUCTS` y la entrada de existencias usa
   `MANAGE_INVENTORY_ENTRIES`; son permisos separados.
 - `CustomerService` se utiliza para alta y consulta; sus operaciones de deuda general siguen
@@ -586,3 +588,54 @@ dashboard, estado de cuenta y límites conocidos está en
 `CustomerCollectionPostgresIntegrationTest` solo se activa en el laboratorio efímero de GitHub
 Actions. Una omisión Surefire local sin las propiedades/URL de prueba no acredita validación
 PostgreSQL. Las pruebas no envían correos reales y no se deben ejecutar contra una base compartida.
+
+## Integración comercial V113/V114 (PR #31)
+
+La rama `feature/commercial-transformation` elimina el cupo como regla para ventas nuevas y
+conserva el valor previo mediante `V113`, que renombra `customer.credit_limit` a
+`customer.legacy_credit_limit`. `V114` agrega `beer_product.image_filename`, nullable y limitado por
+CHECK a un nombre SHA-256 con extensión PNG/JPG. Las imágenes se validan y guardan fuera de
+PostgreSQL bajo `LAEXCLUSIVA_PRODUCT_IMAGES_DIR`; JDBC solo persiste el nombre relativo. El código
+que lee/inserta productos requiere V114, pero ninguna migración se ejecuta al arrancar. El instalador
+comercial de esta rama aplica y registra las 18 migraciones, conservando el orden previo y añadiendo
+V113/V114 al final. La validación PostgreSQL efímera de 2026-11-28 comprobó el esquema final y las
+restricciones; esto no autoriza aplicar las migraciones a bases existentes.
+
+### Contrato del instalador y del verificador
+
+El PR #30 integró el instalador y `PostgresStartupVerifier`; el PR #31 adapta sus copias dentro de
+esta rama para el esquema combinado. El contrato final es:
+
+1. `install.psql` aplica V113 y V114 una sola vez, después de V112, sin modificar ni duplicar V111/V112;
+   el manifiesto final contiene las 18 versiones en el orden documentado.
+2. Tras V113, el verificador exige `customer.legacy_credit_limit` y rechaza la columna retirada
+   `customer.credit_limit`.
+3. Tras V114, el verificador exige `beer_product.image_filename`; la restricción
+   `ck_beer_product_image_filename` acepta `NULL` y nombres SHA-256 PNG/JPG, y rechaza rutas/extensiones
+   no permitidas. Las filas históricas sin imagen siguen válidas.
+4. El escenario temporal crea un cliente con cupo histórico no nulo antes de V113 y verifica que el
+   valor se conserva después; para V114 comprueba las referencias opcionales y la restricción SQL.
+5. La aplicación del instalador y del verificador se valida en un laboratorio desechable. No aplicar
+   estas versiones ni ejecutar consultas de verificación sobre una base comercial.
+
+En la validación local del 2026-11-28, el instalador aplicó y registró exactamente 18 versiones en
+un PostgreSQL 18.6 temporal; la segunda instalación fue rechazada por la guarda de esquema vacío.
+`PostgresStartupVerifierIntegrationTest` pasó 3/3 pruebas en su corrida dedicada contra esa
+instalación, incluyendo login SCRAM del rol de aplicación y rechazos de mutación de historiales.
+`mvn clean verify` en el laboratorio de aplicación aparte aprobó 47 integraciones PostgreSQL; sus
+24 omisiones incluyen las tres pruebas del verificador, que sí se ejecutaron en la corrida dedicada.
+Jesús debe integrar estos ajustes en su siguiente línea de trabajo, donde activará el verificador al
+arranque (`feature/jesus-commercial-startup`); el PR #30 fusionado no se modificó desde esta rama.
+
+### Permiso mínimo para referencias de fotografía (2026-11-28)
+
+El rol aplicativo que actualiza fotografías necesita únicamente `UPDATE (image_filename)` sobre
+`public.beer_product`; no requiere `UPDATE` general de la tabla. `PostgresStartupVerifier` comprueba
+el privilegio de columna mediante `has_column_privilege`, y el smoke test inicia sesión como el rol
+aplicativo temporal, guarda y consulta una referencia ficticia, y confirma que no puede actualizar
+el nombre del producto ni la tabla en general. El fixture se limita a su producto y rol propios.
+La corrida local no tuvo variables de PostgreSQL y omitió esta integración. En los dos laboratorios
+efímeros de CI del HEAD `74346e7def62c027b8d14a3670a467a3fabe3925`, el escenario comercial ejecutó
+3/3 pruebas con PostgreSQL 18 y Java 17. El smoke con login aplicativo guardó y volvió a consultar
+la referencia, y verificó la denegación de actualizaciones a otras columnas. Ambos laboratorios
+completaron 122/122 pruebas PostgreSQL reales y fueron destruidos al finalizar.

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -13,7 +14,9 @@ import com.laexclusiva.repository.jdbc.CustomerRepositoryJdbc;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.postgresql.PGConnection;
@@ -25,11 +28,21 @@ class PostgresStartupVerifierIntegrationTest {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         String role = "la_exclusiva_app_smoke_" + suffix;
         String customerId = "SMOKE-" + suffix;
+        String imageProductId = "SMOKE-IMAGE-" + suffix;
         char[] password = (UUID.randomUUID().toString() + UUID.randomUUID()).toCharArray();
         try (Connection admin = new JdbcConnectionProvider(config).openConnection()) {
             assertTestDatabase(admin);
+            assertInstalledMigrationHistory(admin);
             admin.setAutoCommit(false);
             try (var statement = admin.createStatement()) {
+                try (var insert = admin.prepareStatement("""
+                        INSERT INTO public.beer_product
+                            (id, name, volume_ml, units_per_basket, container_type)
+                        VALUES (?, 'Producto ficticio de smoke test', 330, 24, 'NON_RETURNABLE_CAN')
+                        """)) {
+                    insert.setString(1, imageProductId);
+                    assertEquals(1, insert.executeUpdate());
+                }
                 statement.execute("CREATE ROLE " + role
                         + " LOGIN NOSUPERUSER NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS");
                 // pgJDBC envía un verificador SCRAM, sin interpolar la contraseña en SQL.
@@ -74,9 +87,28 @@ class PostgresStartupVerifierIntegrationTest {
                         var denied = assertThrows(SQLException.class,
                                 () -> statement.executeUpdate("DELETE FROM public.user_account WHERE false"));
                         assertEquals("42501", denied.getSQLState());
+                        assertDeniedMutation(statement, "UPDATE public.stock_movement SET actor_user_id = actor_user_id WHERE false");
+                        assertDeniedMutation(statement, "DELETE FROM public.stock_movement WHERE false");
+                        assertDeniedMutation(statement, "UPDATE public.sale_payment SET amount = amount WHERE false");
+                        assertDeniedMutation(statement, "DELETE FROM public.cash_movement WHERE false");
+                        assertDeniedMutation(statement,
+                                "UPDATE public.beer_product SET name = name WHERE id = '" + imageProductId + "'");
                     }
                 }
                 new PostgresStartupVerifier(provider).verify();
+                String imageReference = "a".repeat(64) + ".png";
+                new ProductRepositoryJdbc(provider, new JdbcTransactionManager(provider))
+                        .updateImageFilename(imageProductId, imageReference);
+                try (Connection application = provider.openConnection();
+                     var query = application.prepareStatement(
+                             "SELECT image_filename FROM public.beer_product WHERE id = ?")) {
+                    query.setString(1, imageProductId);
+                    try (var rows = query.executeQuery()) {
+                        assertTrue(rows.next());
+                        assertEquals(imageReference, rows.getString(1),
+                                "El rol aplicativo debe poder guardar y consultar la referencia de imagen.");
+                    }
+                }
                 var customers = new CustomerRepositoryJdbc(provider);
                 String phone = Long.toUnsignedString(UUID.randomUUID().getMostSignificantBits());
                 customers.save(new Customer(customerId, "Cliente smoke PostgreSQL", phone, "Prueba aislada"));
@@ -91,6 +123,10 @@ class PostgresStartupVerifierIntegrationTest {
                         delete.setString(1, customerId);
                         delete.executeUpdate();
                     } finally {
+                        try (var delete = admin.prepareStatement("DELETE FROM public.beer_product WHERE id = ?")) {
+                            delete.setString(1, imageProductId);
+                            delete.executeUpdate();
+                        }
                         statement.execute("DROP OWNED BY " + role);
                         statement.execute("DROP ROLE IF EXISTS " + role);
                     }
@@ -102,7 +138,7 @@ class PostgresStartupVerifierIntegrationTest {
     }
 
     @Test
-    void acceptsNonSuperuserWithExactMinimumGrantsThroughV112() throws SQLException {
+    void acceptsNonSuperuserWithExactMinimumGrantsThroughV114() throws SQLException {
         DatabaseConfig config = testConfig();
         try (Connection connection = new JdbcConnectionProvider(config).openConnection()) {
             useApplicationRole(connection, true);
@@ -163,14 +199,63 @@ class PostgresStartupVerifierIntegrationTest {
         }
     }
 
+    private static void assertInstalledMigrationHistory(Connection connection) throws SQLException {
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("V001", "V001__initial_schema.sql");
+        expected.put("V004", "V004__purchase_orders.sql");
+        expected.put("V002", "V002__payment_idempotency.sql");
+        expected.put("V100", "V100__sale_creation_idempotency.sql");
+        expected.put("V101", "V101__general_debt_ledger.sql");
+        expected.put("V102", "V102__cash_ledger.sql");
+        expected.put("V103", "V103__enforce_sale_request_identity_coherence.sql");
+        expected.put("V104", "V104__user_security_version.sql");
+        expected.put("V105", "V105__unique_active_user_seller.sql");
+        expected.put("V106", "V106__user_account_instance_identity.sql");
+        expected.put("V107", "V107__customer_collection_preferences.sql");
+        expected.put("V108", "V108__administrative_audit.sql");
+        expected.put("V109", "V109__reminder_review_and_delivery_reconciliation.sql");
+        expected.put("V110", "V110__customer_phone_uniqueness.sql");
+        expected.put("V111", "V111__customer_credit_limit.sql");
+        expected.put("V112", "V112__audit_actors_and_payment_methods.sql");
+        expected.put("V113", "V113__retire_customer_credit_limit.sql");
+        expected.put("V114", "V114__product_image_reference.sql");
+        Map<String, String> installed = new LinkedHashMap<>();
+        try (var statement = connection.createStatement();
+             var rows = statement.executeQuery("SELECT version, script_name FROM public.schema_migration")) {
+            while (rows.next()) {
+                String previous = installed.put(rows.getString(1), rows.getString(2));
+                assertNull(previous, "El instalador registró una migración duplicada.");
+            }
+        }
+        assertEquals(expected, installed, "El instalador debe registrar exactamente las 18 versiones.");
+    }
+
+    private static void assertDeniedMutation(java.sql.Statement statement, String sql) throws SQLException {
+        SQLException denied = assertThrows(SQLException.class, () -> statement.executeUpdate(sql));
+        assertEquals("42501", denied.getSQLState(), "La matriz mínima debe rechazar: " + sql);
+    }
+
     private static void grantApplicationPermissions(Connection connection, String role, boolean grantPaymentInsert)
             throws SQLException {
         try (var statement = connection.createStatement()) {
             statement.execute("GRANT USAGE ON SCHEMA public TO " + role);
             for (var entry : PostgresStartupVerifierTest.MINIMUM_GRANTS.entrySet()) {
-                String grants = !grantPaymentInsert && entry.getKey().equals("sale_payment")
-                        ? "SELECT" : String.join(", ", entry.getValue());
-                statement.execute("GRANT " + grants + " ON public." + entry.getKey() + " TO " + role);
+                List<String> tablePrivileges = entry.getValue().stream()
+                        .filter(privilege -> !privilege.startsWith("UPDATE ("))
+                        .filter(privilege -> grantPaymentInsert || !entry.getKey().equals("sale_payment")
+                                || !privilege.equals("INSERT"))
+                        .toList();
+                if (!tablePrivileges.isEmpty()) {
+                    statement.execute("GRANT " + String.join(", ", tablePrivileges)
+                            + " ON public." + entry.getKey() + " TO " + role);
+                }
+                for (String privilege : entry.getValue()) {
+                    if (privilege.startsWith("UPDATE (")) {
+                        String column = privilege.substring("UPDATE (".length(), privilege.length() - 1);
+                        statement.execute("GRANT UPDATE (" + column + ") ON public." + entry.getKey()
+                                + " TO " + role);
+                    }
+                }
             }
         }
     }
@@ -188,6 +273,24 @@ class PostgresStartupVerifierIntegrationTest {
                                 permission + " sobre public." + entry.getKey());
                     }
                 }
+            }
+        }
+        assertColumnPrivilege(connection, "public.beer_product", "image_filename", "UPDATE", true);
+        assertColumnPrivilege(connection, "public.beer_product", "name", "UPDATE", false);
+        assertColumnPrivilege(connection, "public.sale", "id", "UPDATE", true);
+        assertColumnPrivilege(connection, "public.sale", "customer_id", "UPDATE", false);
+    }
+
+    private static void assertColumnPrivilege(Connection connection, String table, String column,
+                                              String privilege, boolean expected) throws SQLException {
+        try (var statement = connection.prepareStatement(
+                "SELECT has_column_privilege(current_user, ?, ?, ?)")) {
+            statement.setString(1, table);
+            statement.setString(2, column);
+            statement.setString(3, privilege);
+            try (var rows = statement.executeQuery()) {
+                assertTrue(rows.next());
+                assertEquals(expected, rows.getBoolean(1), privilege + " sobre " + table + "." + column);
             }
         }
     }

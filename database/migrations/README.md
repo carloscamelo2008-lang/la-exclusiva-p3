@@ -1,24 +1,18 @@
-# Despliegue comercial de PostgreSQL
+# Despliegue de V110–V114
 
 ## Instalación desde cero
 
 `database/deployment/install.psql` requiere un esquema `public` vacío y el rol
 dueño/instalador con permisos de DDL. Ejecuta el comando documentado en
 [PostgreSQL y JDBC](../README.md#instalación-comercial-y-rol-aplicativo).
-El orden es `V001 → V004 → V002 → V100 … V112`.
-La cobertura de este instalador termina en `V112` y su contrato es
-incompatible con el esquema combinado del PR #31.
-`V113__retire_customer_credit_limit.sql` renombra `customer.credit_limit` a
-`customer.legacy_credit_limit` y `V114` agrega `beer_product.image_filename`.
-Antes de usar el instalador comercial final, actualiza `install.psql` y
-`PostgresStartupVerifier` para ambas migraciones y ejecuta la regresión sobre
-el esquema combinado.
-Las migraciones conservan sus transacciones individuales. El registro de las 16 versiones se inserta al
-final, tras completar todas las migraciones. Si se interrumpe la instalación,
-pueden quedar cambios confirmados y la guarda rechazará otra ejecución sobre
-esa base. Conserva el diagnóstico y repite sobre otra base vacía tras resolver
-la causa. Para operar, configura un rol aplicativo separado como se documenta
-en la guía JDBC.
+El orden conserva las 16 versiones anteriores y agrega V113/V114 después de
+V112: `V001 → V004 → V002 → V100 … V112 → V113 → V114`. El instalador registra
+exactamente las 18 versiones en `public.schema_migration` tras aplicar todas
+las migraciones. `ON_ERROR_STOP` detiene la ejecución ante errores; las
+migraciones tienen transacciones individuales, por lo que un fallo puede dejar
+cambios previos confirmados y sin historial final. Conserva el diagnóstico y
+no repitas el instalador sobre una base parcialmente instalada. Para operar,
+configura el rol aplicativo separado descrito en la guía JDBC.
 
 Para comprobar el instalador con JUnit, prepara una base aislada
 `la_exclusiva_test` con este mismo script, configura `LAEXCLUSIVA_TEST_DB_URL` y
@@ -30,17 +24,19 @@ tablas, y ejecuta:
 mvn "-Dlaexclusiva.test.postgres.commercialDeployment=true" "-Dtest=PostgresStartupVerifierIntegrationTest" test
 ```
 
-El laboratorio de GitHub Actions del PR #30 aprovisiona un clúster efímero
-aparte, aplica `database/deployment/install.psql` como administrador de
-`la_exclusiva_test` y exige que las tres pruebas comerciales se ejecuten sin
-omisiones. Para reproducirlo localmente, usa un clúster de ensayo con
-autenticación por contraseña (SCRAM), una base vacía y el mismo instalador.
-Dos pruebas aíslan los permisos mediante `SET LOCAL ROLE` y rollback.
+El laboratorio de GitHub Actions de PR #30 y el escenario comercial autorizado
+del PR #31 aprovisionan clústeres efímeros aislados, aplican el instalador y
+exigen que las tres pruebas del verificador se ejecuten sin omisiones. El
+escenario también comprueba las 18 migraciones hasta V114. Para reproducirlo
+localmente, usa un clúster de ensayo con autenticación por contraseña (SCRAM),
+una base vacía y el mismo instalador. Dos pruebas aíslan los permisos mediante
+`SET LOCAL ROLE` y rollback.
 El smoke test crea un rol temporal con `LOGIN` y privilegios mínimos,
 comprueba que una contraseña incorrecta es rechazada, conecta directamente
 como ese rol y registra y consulta un cliente en conexiones separadas.
-También comprueba que el rol carece de permiso para eliminar usuarios.
-Al terminar, elimina el cliente de prueba y revoca y elimina el rol temporal.
+También comprueba que el rol carece de permiso para eliminar usuarios o
+modificar/borrar historiales financieros. Al terminar, elimina el cliente de
+prueba y revoca y elimina el rol temporal.
 
 ## Respaldo y restauración de prueba obligatorios
 
@@ -66,7 +62,7 @@ en la base real. El instalador limpio se reserva para bases vacías. Si ya hay
 datos, identifica las versiones aplicadas y prepara un plan de actualización y
 registro del historial a partir de la evidencia de esa base.
 
-## Despliegue de V110 y V111
+## Prevalidaciones de V110 y V111
 
 Antes de aplicar V110, ejecuta esta consulta de solo lectura. Usa la misma normalización que la migración y devuelve los IDs que requieren revisión.
 
@@ -98,7 +94,7 @@ Confirma los teléfonos correctos con los responsables de los datos, corrige los
 
 ## Prevalidación de IDs antes de V111
 
-Conserva un respaldo previo y respeta el orden estricto V110 → V111 → V112. Antes de aplicar V111, ejecuta esta consulta de solo lectura con la normalización de `uq_customer_id_normalized`.
+Conserva un respaldo previo y respeta el orden estricto V110 → V111 → V112 → V113 → V114. Antes de aplicar V111, ejecuta esta consulta de solo lectura con la normalización de `uq_customer_id_normalized`.
 
 ```sql
 SELECT btrim(regexp_replace(id, '[[:space:]]+', ' ', 'g')) AS normalized_id,
@@ -112,8 +108,58 @@ ORDER BY normalized_id;
 
 Concilia manualmente los IDs de cada grupo y revisa sus referencias antes de ejecutar V111. Evita editar automáticamente IDs referenciados. Vuelve a ejecutar la consulta y aplica V111 cuando devuelva cero filas.
 
-V111 deja el cupo de los clientes existentes en cero. Después de migrar, revisa sus saldos y asigna individualmente el cupo total autorizado desde la edición de Clientes. Si se hace por SQL, usa un `UPDATE customer SET credit_limit = :cupo_aprobado WHERE id = :id_cliente` parametrizado y verifica que afecte exactamente una fila. El saldo pendiente consume parte de ese cupo. Para clientes sin crédito autorizado, conserva el cero.
+V111 fue la versión que incorporó límites de crédito. V113 archiva esa columna como `legacy_credit_limit` sin borrar sus valores. La aplicación deja de tratarla como autorización financiera; las ventas a crédito conservan su saldo individual en cartera. No asignes cupos nuevos ni alteres los valores archivados como parte de la operación normal.
+
+V114 agrega únicamente la referencia opcional `beer_product.image_filename`, validada como hash SHA-256 con extensión PNG/JPG. Los bytes permanecen en la carpeta portable local (`LAEXCLUSIVA_PRODUCT_IMAGES_DIR`); no se eliminan ni modifican imágenes o referencias históricas.
+
+## Contrato posterior a PR #30 y PR #31
+
+El PR #30 integró el instalador, la matriz de permisos y `PostgresStartupVerifier`.
+La integración de esta rama los actualiza al esquema V114: el instalador aplica y registra 18
+migraciones; el verificador exige las versiones V113 y V114, `customer.legacy_credit_limit`,
+`beer_product.image_filename` y la ausencia de `customer.credit_limit`. El laboratorio aislado
+valida la conservación de un cupo histórico antes de V113, las imágenes nulas y permitidas, y el
+rechazo SQL de rutas/extensiones inválidas. El escenario comercial de Actions está ligado solo al
+PR #31 y comprueba el mismo instalador y las tres pruebas de rol/login del verificador.
+
+La matriz no concede `UPDATE` o `DELETE` general sobre movimientos, pagos ni otros historiales
+financieros. `UPDATE (id)` sobre `sale` se mantiene para el bloqueo de abonos, pero también permite
+modificar esa columna: sigue pendiente proponer, revisar y probar un trigger protector. No se creó
+una migración para ese trigger ni se afirma que el riesgo esté mitigado en producción.
+
+La activación automática del verificador durante el arranque no forma parte de esta integración;
+corresponde al siguiente PR de Jesús (`feature/jesus-commercial-startup`). No aplicar estas
+migraciones a una base existente como parte de esta validación; las pruebas de instalación usan un
+clúster efímero y una base vacía.
+
+La última corrida general del 2026-11-28 terminó `BUILD SUCCESS` con Microsoft JDK 17.0.18 y
+Maven 3.10.0: 936 pruebas, 912 aprobadas, cero fallidas, cero errores y 24 omitidas. De ellas,
+47 integraciones PostgreSQL se ejecutaron en el laboratorio temporal de aplicación y pasaron;
+21 pruebas optativas PostgreSQL y tres pruebas del verificador fueron omitidas en esa corrida.
+Estas tres pruebas del verificador sí pasaron 3/3 en la corrida de despliegue descrita arriba.
 
 ## Medios de pago históricos
 
 Los recibos de caja históricos sin medio informado conservan `NULL`. Las llamadas compatibles que omiten el medio usan `OTRO`; los abonos generales históricos se pueden reintentar con ese valor sin cambiar el recibo original.
+
+## Validación CI posterior a V113/V114
+
+El laboratorio efímero del PR #31 en el HEAD `cbd54cd68269b64ff419580f6a128539384da592` ejecutó
+122 pruebas PostgreSQL reales con PostgreSQL 18 y Java 17: **122 aprobadas, cero fallidas, cero
+errores y cero omitidas**. El escenario comercial verificó las 18 migraciones del instalador, la
+preservación histórica de V113, las restricciones de imagen de V114 y el rechazo de una segunda
+instalación sobre el esquema ya creado. El check general de Maven reportó 936 pruebas, con 71
+omitidas porque no configura el laboratorio PostgreSQL; no se contaron como aprobadas. El primer
+intento CI se detuvo antes de las pruebas por una carpeta `.github` ausente en el volumen temporal;
+la copia del laboratorio se corrigió y una regresión valida que incluya el workflow.
+
+### Cambio de V114 para referencia de imagen (2026-11-28)
+
+En esta rama V114 agrupa `ALTER TABLE` para `beer_product.image_filename`, la restricción
+`ck_beer_product_image_filename` y el comentario en `BEGIN`/`COMMIT`. No se modifican migraciones
+anteriores. El permiso aplicativo complementario se concede por columna (`UPDATE (image_filename)`)
+en `database/README.md`; el smoke del rol aplicativo verifica la operación permitida y el rechazo de
+escrituras en columnas restantes. Los laboratorios efímeros de CI del HEAD
+`74346e7def62c027b8d14a3670a467a3fabe3925` aplicaron y verificaron V114 bajo PostgreSQL 18; ambos
+terminaron 122/122 pruebas PostgreSQL aprobadas. El resultado no autoriza repetir la migración en
+una base persistente.

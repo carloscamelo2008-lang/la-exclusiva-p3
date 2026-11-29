@@ -1,5 +1,9 @@
 # Integración JDBC de ventas
 
+> **Nota de vigencia:** las referencias a cuentas o catálogos de demostración que aparecen en los
+> registros históricos de validación describen ejecuciones anteriores. El producto actual ya no
+> incluye aprovisionamiento demo ni precarga datos ficticios; esas fixtures viven en `src/test`.
+
 ## Estado y alcance
 
 Este documento registra el avance desde `feature/sales-jdbc` hasta la rama temporal
@@ -994,3 +998,90 @@ ficticios propios con limpieza acotada.
 Permanecen las advertencias conocidas del modelo efectivo de JavaFX y de carga desde módulo no
 nombrado; se imprimieron trazas previstas por pruebas que simulan fallos de consulta. No afectaron
 los resultados. No se tocaron autenticación, identidad, ventas, inventario o cartera.
+
+## Validación final del PR #31 (2026-11-28)
+
+En una corrida posterior, con el módulo de identidad y las regresiones JavaFX habilitadas, se ejecutó
+`mvn clean verify` con Microsoft JDK 17.0.18 y Maven 3.10.0. El destino fue exclusivamente el
+clúster PostgreSQL 18.6 desechable `127.0.0.1:55432/la_exclusiva_test`; se verificó el nombre de la
+base, usuario técnico y clúster antes de iniciar. V001, V004, V002 y V100–V114 ya estaban aplicadas
+en ese laboratorio. No se repitieron migraciones ni se usó el servicio PostgreSQL del puerto 5432.
+
+Surefire reportó **918 pruebas, 897 aprobadas, 0 fallidas, 0 errores y 21 omitidas**. Se ejecutaron
+y aprobaron **47 pruebas contra PostgreSQL real**, incluyendo `IdentityApplicationPostgresIntegrationTest`
+(2), `IdentityJavaFxPostgresIntegrationTest` (1), consultas y repositorios de clientes, finanzas,
+inventario, ventas, productos, compras, movimientos, usuarios y recordatorios. La prueba del plan y
+las aserciones SQL de `application.psql` verificaron V113 (preservación de `legacy_credit_limit` y
+ausencia de `credit_limit`) y V114 (referencia opcional y rechazo de rutas/extensiones inválidas).
+
+Las 21 omisiones corresponden a `AccountInstancePostgresIntegrationTest` (3),
+`ActiveSellerConcurrencyPostgresIntegrationTest` (6) y `UserSecurityVersionPostgresIntegrationTest`
+(11), que protegen sus escrituras exigiendo puerto 5432; no se detuvo ni se utilizó el servicio
+existente. `IncompleteIdentitySchemaPostgresIntegrationTest` (1) requiere una base independiente
+con esquema deliberadamente incompleto, no el esquema completo V114 utilizado aquí. No se cuentan
+como éxitos.
+
+La prueba visual de escritorio abrió la app JavaFX y confirmó la pantalla de login conectada al
+laboratorio. La autenticación PostgreSQL de administrador y trabajador se probó en el test JavaFX
+automatizado; no se ingresaron credenciales mediante automatización visual ni se afirma un recorrido
+manual autenticado. Las vistas, alertas, fotos y contenido PDF se cubrieron mediante pruebas JavaFX,
+PDFBox y almacenamiento local automatizadas. No se enviaron correos ni se modificaron bases
+existentes. El usuario QA creado solo para abrir la app se eliminó por su ID y nombre exactos; la
+consulta posterior confirmó en cero las tablas de fixtures.
+
+## Actualización tras integrar el PR #30 (2026-11-28)
+
+La rama `feature/commercial-transformation` integra el merge `dbf0ba4` de `develop`. El instalador
+PostgreSQL conserva las 16 migraciones originales y añade V113/V114; el verificador actualizado
+rechaza esquemas que no tengan ambas versiones y exige `customer.legacy_credit_limit` y
+`beer_product.image_filename`. La activación automática del verificador continúa pendiente para el
+trabajo posterior de Jesús.
+
+Con Microsoft JDK 17.0.18, Maven 3.10.0 y un clúster PostgreSQL 18.6 temporal dedicado a
+`la_exclusiva_test`, `mvn clean verify` terminó `BUILD SUCCESS`: **936 pruebas, 912 aprobadas,
+0 fallidas, 0 errores y 24 omitidas**. Surefire registra **47 pruebas PostgreSQL reales ejecutadas y
+aprobadas**; 21 integraciones PostgreSQL optativas y las tres pruebas específicas del verificador
+se omitieron en la corrida general. El verificador sí pasó **3/3** en una corrida de despliegue
+separada, que aplicó y comprobó las 18 migraciones del instalador.
+
+La aplicación del instalador comprobó que no se repitiera sobre el esquema poblado, que V113
+preservara el cupo como `legacy_credit_limit`, que V114 aceptara referencias nulas/válidas y
+rechazara rutas o extensiones inválidas. La prueba JavaFX/PostgreSQL de login reconstruido y permisos
+de administrador/trabajador pasó 1/1. Al final, la consulta de solo lectura confirmó en cero las
+tablas de fixtures y el clúster efímero se detuvo. No se usaron el servicio PostgreSQL de 5432,
+`la_exclusiva` ni otra base comercial.
+
+### Revalidación del laboratorio CI tras integrar el PR #30
+
+En el HEAD `cbd54cd68269b64ff419580f6a128539384da592`, el laboratorio aislado de PostgreSQL 18 y
+Java 17 ejecutó **122 pruebas PostgreSQL reales**, todas aprobadas, sin fallos, errores ni omisiones.
+El escenario comercial repitió las comprobaciones de instalación de las 18 migraciones, V113 y
+V114. La prueba general de Maven de CI reportó 936 casos (865 aprobados, 71 omitidos, cero fallos y
+cero errores); esos 71 casos no se consideran pruebas PostgreSQL aprobadas. Un primer intento del
+laboratorio falló antes de conectar a PostgreSQL porque faltaba copiar `.github` al contenedor
+temporal; `actions-lab.py` ahora incluye esa carpeta y `IdentityValidationPlanTest` verifica la
+preparación. La repetición completa pasó. No se utilizaron bases persistentes ni credenciales locales.
+
+### Revisión de permisos y almacenamiento de fotografías (2026-11-28)
+
+El rol aplicativo requiere `UPDATE (image_filename)` y no `UPDATE` de toda `beer_product`. Un smoke
+test PostgreSQL usa un login de privilegios mínimos para guardar y volver a consultar la referencia,
+y comprueba que se rechazan escrituras sobre otras columnas. Los dos laboratorios efímeros de CI
+del HEAD `74346e7def62c027b8d14a3670a467a3fabe3925` pasaron 122/122 pruebas PostgreSQL reales cada
+uno, incluidas las 3/3 pruebas comerciales del smoke de permisos e imagen. Las pruebas locales
+omitieron el acceso PostgreSQL al no recibir configuración y no se conectaron a bases existentes.
+
+La migración V114 ejecuta en una única transacción la creación de `image_filename`, su restricción
+y su comentario. La escritura local prepara una imagen en archivo temporal del mismo directorio y
+la publica sin reemplazo; la lectura vuelve a validar tamaño máximo, formato, dimensiones e
+integridad SHA-256. Los archivos ausentes, corruptos o alterados se representan como fotografía no
+disponible, sin bloquear la pantalla. Ninguna migración se aplicó a una base persistente durante
+esta tarea.
+
+Con JDK 17.0.18 y Maven 3.10.0, las regresiones dirigidas terminaron con 48 casos: 45 aprobados,
+cero fallidos, cero errores y 3 omitidos por falta de PostgreSQL local. `mvn clean verify` terminó
+BUILD SUCCESS con 940 casos: 869 aprobados, cero fallidos, cero errores y 71 omitidos; estas
+omisiones no se cuentan como pruebas PostgreSQL aprobadas. En CI, los dos eventos (PR y push)
+completaron su laboratorio PostgreSQL efímero con 122 pruebas aprobadas, cero fallidas, cero errores
+y cero omitidas cada uno; las imágenes de PostgreSQL 18 y Java 17 se fijaron por digest. Esta es la
+evidencia de integración real para esta revisión.

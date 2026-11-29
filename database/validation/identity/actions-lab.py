@@ -23,6 +23,7 @@ AUTHORIZED_BRANCHES = {
     "feature/smart-reminders-security": "collections",
     "feature/jesus-customers-crud": "pr29-customers",
     "feature/jesus-db-deployment": "pr30-deployment",
+    "feature/commercial-transformation": "pr31-commercial",
 }
 event = ENV.get("GITHUB_EVENT_NAME")
 branch = ENV.get("GITHUB_HEAD_REF") if event == "pull_request" else ENV.get("GITHUB_REF_NAME")
@@ -40,7 +41,8 @@ if event == "pull_request":
     if (head["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]
             or head["ref"] != branch or head["sha"] != ENV["LAB_SOURCE_HEAD"]
             or (expected_authorization == "pr29-customers" and payload["number"] != 29)
-            or (expected_authorization == "pr30-deployment" and payload["number"] != 30)):
+            or (expected_authorization == "pr30-deployment" and payload["number"] != 30)
+            or (expected_authorization == "pr31-commercial" and payload["number"] != 31)):
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
@@ -243,7 +245,7 @@ def main():
     warm = run(["docker", "run", "--rm", "--mount", "type=bind,src=" + str(ROOT) + ",dst=/source,readonly",
                 "--mount", "type=bind,src=" + str(BASE / "m2") + ",dst=/root/.m2", "--tmpfs", "/workspace",
                 "-w", "/workspace", ENV["LAEXCLUSIVA_JAVA17_IMAGE"], "bash", "-c",
-                "set -e; cp /source/pom.xml .; cp -a /source/src /source/database /source/docs .; java -version; mvn -version; mvn -B -ntp -Dtest=IdentityValidationPlanTest test"], timeout=600)
+                "set -e; cp /source/pom.xml .; cp -a /source/src /source/database /source/docs /source/.github .; java -version; mvn -version; mvn -B -ntp -Dtest=IdentityValidationPlanTest test"], timeout=600)
     save("dependency-preparation.log", warm.stdout)
     migration_names = ("V001__initial_schema.sql", "V004__purchase_orders.sql", "V002__payment_idempotency.sql",
                        "V100__sale_creation_idempotency.sql", "V101__general_debt_ledger.sql",
@@ -252,7 +254,8 @@ def main():
                        "V106__user_account_instance_identity.sql", "V107__customer_collection_preferences.sql",
                        "V108__administrative_audit.sql", "V109__reminder_review_and_delivery_reconciliation.sql",
                        "V110__customer_phone_uniqueness.sql", "V111__customer_credit_limit.sql",
-                       "V112__audit_actors_and_payment_methods.sql")
+                       "V112__audit_actors_and_payment_methods.sql", "V113__retire_customer_credit_limit.sql",
+                       "V114__product_image_reference.sql")
     application_sql = (LAB / "application.psql").read_text(encoding="utf-8")
     applied = tuple(re.findall(r"^\\ir ../../migrations/(V[^\s]+\.sql)$", application_sql, re.MULTILINE))
     assert applied == migration_names, "La secuencia SQL no coincide con las migraciones esperadas."
@@ -297,7 +300,7 @@ def main():
     save("incomplete-schema.log", psql(["database/validation/identity/incomplete.psql"]).stdout)
     java_tests("incomplete")
     cleanup()
-    if expected_authorization == "pr30-deployment":
+    if expected_authorization in ("pr30-deployment", "pr31-commercial"):
         start("commercial")
         save("commercial-schema.log", psql(["database/deployment/install.psql"]).stdout)
         java_tests("commercial")
