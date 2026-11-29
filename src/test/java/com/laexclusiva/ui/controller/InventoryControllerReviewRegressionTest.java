@@ -194,6 +194,7 @@ class InventoryControllerReviewRegressionTest {
             BeerProduct persisted = fixture.products.findById(fixture.catalogProduct.getId());
             assertTrue(persisted.getImageFilename().matches("[0-9a-f]{64}\\.png"));
             ImageView image = (ImageView) loader.getNamespace().get("productImagePreview");
+            awaitPhoto(() -> image.getImage() != null);
             assertTrue(image.getImage() != null);
 
             Files.writeString(temporaryDirectory.resolve("catalog").resolve(persisted.getImageFilename()),
@@ -203,6 +204,7 @@ class InventoryControllerReviewRegressionTest {
             inventoryTable.getSelectionModel().clearSelection();
             inventoryTable.getSelectionModel().select(0);
             assertNull(image.getImage());
+            awaitPhoto(() -> ((Label) loader.getNamespace().get("productImageStatus")).getText().contains("alterada"));
             assertTrue(((Label) loader.getNamespace().get("productImageStatus")).getText().contains("alterada"));
 
             @SuppressWarnings("unchecked")
@@ -268,7 +270,8 @@ class InventoryControllerReviewRegressionTest {
                 @SuppressWarnings("unchecked")
                 ComboBox<BeerProduct> selection = (ComboBox<BeerProduct>) loader.getNamespace().get("productCombo");
                 selection.setValue(product);
-                assertEquals("Cola de prueba", ((Label) loader.getNamespace().get("productImageStatus")).getText());
+                awaitPhoto(() -> ((ImageView) loader.getNamespace().get("productImagePreview")).getImage() != null);
+                assertEquals("Cola de prueba · 330 ml", ((Label) loader.getNamespace().get("productImageStatus")).getText());
                 assertTrue(((ImageView) loader.getNamespace().get("productImagePreview")).getImage() != null);
 
                 BufferedImage altered = new BufferedImage(18, 14, BufferedImage.TYPE_INT_RGB);
@@ -280,6 +283,7 @@ class InventoryControllerReviewRegressionTest {
                 selection.setValue(null);
                 selection.setValue(product);
                 assertTrue(((ImageView) loader.getNamespace().get("productImagePreview")).getImage() == null);
+                awaitPhoto(() -> ((Label) loader.getNamespace().get("productImageStatus")).getText().contains("alterada"));
                 assertTrue(((Label) loader.getNamespace().get("productImageStatus")).getText().contains("alterada"));
 
                 product.setImageFilename(null);
@@ -293,6 +297,21 @@ class InventoryControllerReviewRegressionTest {
         });
     }
 
+    /** Permite procesar callbacks JavaFX hasta observar el estado real, sin dormir el hilo gráfico. */
+    private static void awaitPhoto(java.util.function.BooleanSupplier ready) {
+        if (ready.getAsBoolean()) return;
+        Object loop = new Object();
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        javafx.animation.AnimationTimer timer = new javafx.animation.AnimationTimer() {
+            @Override public void handle(long now) {
+                if (ready.getAsBoolean() || System.nanoTime() > deadline) {
+                    stop(); Platform.exitNestedEventLoop(loop, null);
+                }
+            }
+        };
+        timer.start(); Platform.enterNestedEventLoop(loop);
+        assertTrue(ready.getAsBoolean(), "La fotografía debe alcanzar su estado asíncrono esperado");
+    }
     private static FXMLLoader loadInventoryView() throws Exception {
         FXMLLoader loader = new FXMLLoader(InventoryControllerReviewRegressionTest.class.getResource(
                 "/com/laexclusiva/ui/fxml/inventory_view.fxml"));

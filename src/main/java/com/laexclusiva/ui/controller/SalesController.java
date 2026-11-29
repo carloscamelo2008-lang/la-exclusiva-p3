@@ -19,7 +19,6 @@ import com.laexclusiva.service.SalesWorkflow;
 import com.laexclusiva.service.SaleRequestFingerprint;
 import com.laexclusiva.service.SellerService;
 import com.laexclusiva.service.ProductImageStore;
-import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.List;
@@ -34,7 +33,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
-import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.util.StringConverter;
 
@@ -43,6 +41,7 @@ public class SalesController {
     @FXML private ComboBox<BeerProduct> productCombo;
     @FXML private ImageView productImagePreview;
     @FXML private Label productImageStatus;
+    @FXML private javafx.scene.control.Button enlargeProductImageButton;
     @FXML private ComboBox<SalePresentation> presentationCombo;
     @FXML private TextField quantityField;
     @FXML private ComboBox<Seller> sellerCombo;
@@ -75,6 +74,9 @@ public class SalesController {
     private AuthorizationService authorizationService;
     private ProductImageStore productImageStore = ProductImageStore.fromEnvironment();
 
+    private ProductPhotoSupport.Loader photoLoader = new ProductPhotoSupport.AsyncLoader(productImageStore);
+    private ProductPhotoSupport.Presenter photoPresenter;
+
     /** Inyecta la autoridad actual compartida con el servicio que procesa las ventas. */
     public void setAuthorizationService(AuthorizationService authorizationService) {
         if (authorizationService == null) throw new IllegalArgumentException("La autorización es obligatoria.");
@@ -84,6 +86,8 @@ public class SalesController {
 
     @FXML
     private void initialize() {
+        photoPresenter = new ProductPhotoSupport.Presenter(productImagePreview, productImageStatus,
+                enlargeProductImageButton, photoLoader, false);
         presentationCombo.getItems().setAll(SalePresentation.UNIT,
                 SalePresentation.HALF_BASKET, SalePresentation.FULL_BASKET);
         presentationCombo.setConverter(converter(SalesController::presentationName));
@@ -94,7 +98,11 @@ public class SalesController {
         initialPaymentMethodCombo.setValue(PaymentMethod.EFECTIVO);
         refreshSaleOperationKeyLabel();
         productCombo.setConverter(converter(BeerProduct::toString));
-        productCombo.valueProperty().addListener((observable, previous, selected) -> showProductImage(selected));
+        productCombo.valueProperty().addListener((observable, previous, selected) -> {
+            showProductImage(selected);
+            productCombo.setTooltip(selected == null ? null : new javafx.scene.control.Tooltip(
+                    selected + " · ID: " + selected.getId()));
+        });
         sellerCombo.setConverter(converter(Seller::getName));
         customerCombo.setConverter(converter(Customer::getName));
         cartProductColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().product().getName()));
@@ -111,38 +119,24 @@ public class SalesController {
     }
 
     private void showProductImage(BeerProduct product) {
-        if (product == null || product.getImageFilename() == null) {
-            productImagePreview.setImage(null);
-            productImageStatus.setText("Sin fotografía");
-            return;
-        }
-        var bytes = productImageStore.readImage(product.getImageFilename());
-        if (bytes.isEmpty()) {
-            showUnavailableProductImage();
-            return;
-        }
+        photoPresenter.show(product);
+    }
+
+    @FXML
+    private void handleEnlargeProductImage() {
         try {
-            Image image = new Image(new ByteArrayInputStream(bytes.get()), 140, 110, true, true);
-            if (image.isError()) {
-                showUnavailableProductImage();
-                return;
-            }
-            productImagePreview.setImage(image);
-            productImageStatus.setText(product.getName());
-        } catch (RuntimeException failure) {
-            showUnavailableProductImage();
+            requirePermission(Permission.VIEW_CATALOG, "No tiene permiso para consultar el catálogo.");
+            photoPresenter.enlarge(productImagePreview.getScene() == null ? null : productImagePreview.getScene().getWindow());
+        } catch (RuntimeException denied) {
+            messageLabel.setText("No se pudo abrir la fotografía. Compruebe su sesión.");
         }
     }
-
-    private void showUnavailableProductImage() {
-        productImagePreview.setImage(null);
-        productImageStatus.setText("Fotografía no disponible o alterada");
-    }
-
     /** Sustituye el almacén local por uno aislado en pruebas JavaFX. */
     void setProductImageStore(ProductImageStore store) {
         if (store == null) throw new IllegalArgumentException("El almacén de imágenes es obligatorio.");
         this.productImageStore = store;
+        photoLoader = new ProductPhotoSupport.AsyncLoader(store);
+        photoPresenter.setLoader(photoLoader);
     }
 
     /**

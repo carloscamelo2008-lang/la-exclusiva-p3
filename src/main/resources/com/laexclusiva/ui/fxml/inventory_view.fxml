@@ -17,23 +17,27 @@
 <VBox spacing="10.0" minHeight="-Infinity" styleClass="workspace">
     <padding><Insets top="14.0" right="16.0" bottom="14.0" left="16.0" /></padding>
     <Label text="Catálogo e inventario" style="-fx-font-size: 21px; -fx-font-weight: bold;" />
-    <TableView minHeight="160" prefHeight="200" fx:id="inventoryTable">
+    <TableView minHeight="200" prefHeight="280" fx:id="inventoryTable" styleClass="product-stock-table">
         <columns>
-            <TableColumn fx:id="productIdColumn" text="ID" prefWidth="170.0" />
-            <TableColumn fx:id="productNameColumn" text="Producto" prefWidth="200.0" />
-            <TableColumn fx:id="stockColumn" text="Unidades" prefWidth="100.0" />
-            <TableColumn fx:id="basketsColumn" text="Canastas" prefWidth="100.0" />
-            <TableColumn fx:id="looseColumn" text="Sueltas" prefWidth="100.0" />
+            <TableColumn fx:id="productPhotoColumn" text="Foto" prefWidth="84" sortable="false" />
+            <TableColumn fx:id="productNameColumn" text="Producto" prefWidth="180" />
+            <TableColumn fx:id="stockColumn" text="Unidades" prefWidth="90" />
+            <TableColumn fx:id="basketsColumn" text="Canastas" prefWidth="90" />
+            <TableColumn fx:id="looseColumn" text="Sueltas" prefWidth="85" />
+            <TableColumn fx:id="productIdColumn" text="ID" prefWidth="170" />
         </columns>
     </TableView>
-    <HBox spacing="10" alignment="CENTER_LEFT">
-        <ImageView fx:id="productImagePreview" fitWidth="180" fitHeight="120" preserveRatio="true" />
-        <VBox spacing="6">
-            <Label fx:id="productImageStatus" text="Sin fotografía" />
+    <FlowPane hgap="16" vgap="12" styleClass="photo-panel" minWidth="0">
+        <ImageView fx:id="productImagePreview" fitWidth="170" fitHeight="145" preserveRatio="true" smooth="true" />
+        <VBox spacing="8" prefWidth="270" minWidth="0">
+            <Label text="Fotografía del producto seleccionado" wrapText="true" styleClass="photo-heading" />
+            <Label fx:id="productImageStatus" text="Sin fotografía" wrapText="true" styleClass="photo-state" />
+            <Button fx:id="enlargeProductImageButton" text="Ver fotografía ampliada" disable="true" wrapText="true"
+                    onAction="#handleEnlargeProductImage" accessibleText="Ampliar fotografía del producto seleccionado" />
             <Button fx:id="chooseProductImageButton" disable="true" text="Actualizar fotografía del producto"
-                    onAction="#handleChooseProductImage" />
+                    wrapText="true" onAction="#handleChooseProductImage" />
         </VBox>
-    </HBox>
+    </FlowPane>
     <VBox fx:id="productRegistrationPane" spacing="5.0">
         <Label text="Registrar producto y precios" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
         <FlowPane hgap="6.0" vgap="8">
