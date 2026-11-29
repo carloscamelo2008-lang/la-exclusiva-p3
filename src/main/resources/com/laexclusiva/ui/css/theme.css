@@ -106,3 +106,19 @@
 .sidebar-scroll, .sidebar-scroll > .viewport { -fx-background-color: #06295e; }
 .collections-workspace .table-view { -fx-min-width: 0; }
 .collections-workspace .check-box { -fx-wrap-text: true; }
+
+/* Fotografías de producto: encuadre completo, estados legibles y foco existente del tema. */
+.photo-panel { -fx-background-color: white; -fx-padding: 16; -fx-background-radius: 14;
+    -fx-border-color: #d5e3f5; -fx-border-radius: 14; }
+.photo-heading { -fx-text-fill: #103c79; -fx-font-weight: bold; }
+.photo-state { -fx-text-fill: #425c7c; }
+.photo-selection { -fx-padding: 8; -fx-background-color: #edf4ff; -fx-background-radius: 10; }
+.product-stock-table { -fx-fixed-cell-size: 54; }
+.product-stock-table .table-cell { -fx-alignment: center-left; }
+.product-stock-table .table-cell.photo-cell { -fx-alignment: center; }
+.photo-thumbnail { -fx-min-width: 0; }
+.photo-thumbnail-state { -fx-font-size: 10; -fx-text-fill: #304d70; -fx-alignment: center;
+    -fx-background-color: #e8f0fa; -fx-background-radius: 6; -fx-padding: 3 4; }
+.photo-large-frame { -fx-background-color: white; -fx-border-color: #e6bc53;
+    -fx-border-radius: 12; -fx-padding: 12; }
+.photo-dialog { -fx-background-color: #f2f6ff; }
