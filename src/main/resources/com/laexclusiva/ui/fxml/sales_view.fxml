@@ -18,6 +18,8 @@
 <VBox spacing="10.0" minHeight="-Infinity" styleClass="workspace">
     <padding><Insets top="14.0" right="16.0" bottom="14.0" left="16.0" /></padding>
     <Label text="Registrar venta" style="-fx-font-size: 21px; -fx-font-weight: bold;" />
+    <VBox spacing="10" minWidth="0" styleClass="sales-section">
+    <Label text="1. Productos y carrito" styleClass="sales-section-title" />
     <ComboBox fx:id="productCombo" promptText="Producto" maxWidth="Infinity" minWidth="0" />
     <FlowPane hgap="8.0" vgap="8">
         <FlowPane hgap="10" vgap="8" prefWrapLength="290" styleClass="photo-selection" minWidth="0">
@@ -42,16 +44,46 @@
             <TableColumn fx:id="cartSubtotalColumn" text="Subtotal" prefWidth="115.0" />
         </columns>
     </TableView>
+    </VBox>
+    <VBox spacing="6" minWidth="0" styleClass="sales-section">
+        <Label text="2. Cliente" styleClass="sales-section-title" labelFor="${customerCombo}" />
+        <ComboBox fx:id="customerCombo" promptText="Cliente (requerido para crédito)" maxWidth="Infinity" minWidth="0" />
+        <Label text="Opcional si el pago cubre el total; obligatorio si queda saldo pendiente." wrapText="true" styleClass="sales-help" />
+    </VBox>
+    <VBox spacing="8" minWidth="0" styleClass="sales-section">
+    <Label text="3. Pago" styleClass="sales-section-title" />
     <FlowPane hgap="8.0" vgap="8">
-        <ComboBox fx:id="sellerCombo" promptText="Vendedor" prefWidth="180.0" />
-        <ComboBox fx:id="customerCombo" promptText="Cliente (requerido para crédito)" prefWidth="230.0" />
         <VBox spacing="3"><Label text="Pago inicial (COP)" labelFor="${initialPaymentField}"/><TextField fx:id="initialPaymentField" promptText="Pago inicial (COP)" accessibleText="Pago inicial en pesos colombianos; cero para crédito total" prefWidth="180.0" /></VBox>
         <VBox spacing="3"><Label text="Medio de pago" labelFor="${initialPaymentMethodCombo}"/><ComboBox fx:id="initialPaymentMethodCombo" /></VBox>
-        <Label fx:id="totalLabel" text="Total: $ 0,00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
-        <Button fx:id="registerSaleButton" text="Registrar venta" onAction="#handleRegisterSale" />
     </FlowPane>
+    <Label text="Ingrese cero para crédito total o el importe recibido para un pago total o parcial." wrapText="true" styleClass="sales-help" />
+    </VBox>
+    <VBox spacing="6" minWidth="0" styleClass="sales-section">
+        <Label text="4. Usuario y responsable comercial" styleClass="sales-section-title" wrapText="true" />
+        <Label text="Usuario autenticado" styleClass="sales-help" />
+        <Label fx:id="authenticatedUserLabel" wrapText="true" />
+        <Label fx:id="authenticatedRoleLabel" wrapText="true" styleClass="sales-role" />
+        <Label text="Vendedor asignado a la cuenta" styleClass="sales-help" />
+        <Label fx:id="assignedSellerLabel" wrapText="true" />
+        <VBox fx:id="sellerSelectionPane" spacing="4" visible="false" managed="false" minWidth="0">
+            <Label text="Vendedor de esta venta" labelFor="${sellerCombo}" />
+            <ComboBox fx:id="sellerCombo" promptText="Seleccione un vendedor activo" maxWidth="Infinity" minWidth="0" />
+            <Label text="Selección administrativa autorizada; no cambia la asignación de su cuenta." wrapText="true" styleClass="sales-help" />
+        </VBox>
+        <Label fx:id="sellerNoticeLabel" wrapText="true" visible="false" managed="false" styleClass="sales-notice" />
+    </VBox>
+    <VBox spacing="8" minWidth="0" styleClass="sales-section">
+        <Label text="5. Confirmación" styleClass="sales-section-title" />
+        <Label fx:id="totalLabel" text="Total: $ 0,00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+        <Label fx:id="initialPaymentSummaryLabel" text="Pago inicial: —" wrapText="true" />
+        <Label fx:id="creditBalanceSummaryLabel" text="Saldo fiado: —" wrapText="true" />
+        <Label fx:id="customerSummaryLabel" text="Cliente: Sin seleccionar" wrapText="true" />
+        <Label fx:id="paymentMethodSummaryLabel" text="Medio de pago seleccionado: Efectivo" wrapText="true" />
+        <Label fx:id="confirmationNoticeLabel" wrapText="true" visible="false" managed="false" styleClass="sales-notice" />
+        <Button fx:id="registerSaleButton" text="Registrar venta" disable="true" onAction="#handleRegisterSale" />
     <Label fx:id="saleOperationKeyLabel" wrapText="true" text="Referencia de operación" />
     <Label fx:id="messageLabel" wrapText="true" style="-fx-text-fill: #1f5c37;" />
+    </VBox>
     <FlowPane hgap="8.0" alignment="CENTER_LEFT" vgap="8">
         <Label text="Ventas registradas" style="-fx-font-size: 17px; -fx-font-weight: bold;" />
         <Button fx:id="refreshHistoryButton" text="Actualizar historial" onAction="#handleRefreshHistory" />
