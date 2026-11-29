@@ -18,9 +18,11 @@
     <padding>
         <Insets top="20.0" right="20.0" bottom="20.0" left="20.0" />
     </padding>
-    <Label text="Cartera pendiente" style="-fx-font-size: 22px;" />
+    <Label text="Cartera y abonos" style="-fx-font-size: 22px;" />
     <Label fx:id="portfolioSubtitle"
-           text="Consulta de saldos por cliente y registro de abonos a ventas." wrapText="true" />
+           text="Consulte por cliente las ventas fiadas y la deuda general, sin mezclar sus abonos." wrapText="true" />
+    <Label fx:id="messageLabel" wrapText="true" styleClass="portfolio-status" />
+    <Label text="1. Cliente y saldos" styleClass="portfolio-heading" />
     <TableView minHeight="150" prefHeight="150" fx:id="portfolioTable" editable="false">
         <columnResizePolicy>
             <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
@@ -37,34 +39,61 @@
     <FlowPane hgap="12.0" vgap="8">
         <ComboBox fx:id="customerCombo" promptText="Cliente" prefWidth="220.0" />
         <Button fx:id="refreshPortfolioButton" text="Actualizar cartera" onAction="#handleRefreshPortfolio" />
+    </FlowPane>
+    <Label fx:id="selectedCustomerLabel" text="Seleccione un cliente." wrapText="true" styleClass="portfolio-heading" />
+    <FlowPane hgap="14" vgap="8" styleClass="portfolio-summary" minWidth="0">
+        <Label fx:id="aggregateDebtLabel" text="Total pendiente: —" wrapText="true" />
         <Label fx:id="salesDebtLabel" text="Deuda de ventas: —" />
         <Label fx:id="generalDebtLabel" text="Deuda general: —" />
     </FlowPane>
-    <Label text="Ventas pendientes del cliente" style="-fx-font-size: 17px; -fx-font-weight: bold;" />
-    <TableView minHeight="160" fx:id="salesTable" prefHeight="150.0">
+    <Label text="2. Ventas fiadas del cliente" styleClass="portfolio-heading" />
+    <Label text="Seleccione una venta para ver sus productos y pagos. Los abonos de esta sección se aplican solo a esa venta." wrapText="true" styleClass="portfolio-help" />
+    <TableView minWidth="0" minHeight="160" fx:id="salesTable" prefHeight="180.0">
         <columns>
             <TableColumn fx:id="saleIdColumn" text="Venta" prefWidth="350.0" />
             <TableColumn fx:id="saleTotalColumn" text="Total" prefWidth="120.0" />
             <TableColumn fx:id="salePaidColumn" text="Pagado" prefWidth="120.0" />
             <TableColumn fx:id="saleBalanceColumn" text="Pendiente" prefWidth="120.0" />
+            <TableColumn fx:id="saleDateColumn" text="Fecha de venta" prefWidth="155" />
         </columns>
     </TableView>
-    <HBox fx:id="paymentPane" spacing="8.0"><FlowPane hgap="8" vgap="8" minWidth="0" prefWidth="0" HBox.hgrow="ALWAYS">
-        <TextField fx:id="paymentAmountField" promptText="Abono (COP)" prefWidth="150.0" />
-        <ComboBox fx:id="paymentMethodCombo" accessibleText="Medio de pago del abono" />
-        <Button fx:id="registerPaymentButton" text="Registrar abono" onAction="#handleRegisterPayment" />
-    </FlowPane></HBox>
-    <Label text="Deuda general (no asociada a ventas)" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
-    <HBox fx:id="generalDebtPane" spacing="8.0"><FlowPane hgap="8" vgap="8" minWidth="0" prefWidth="0" HBox.hgrow="ALWAYS">
+    <Label fx:id="saleDetailLabel" text="Seleccione una venta para consultar sus productos e historial." wrapText="true" styleClass="portfolio-detail" />
+    <Label text="Pagos reales de la venta consultada" styleClass="portfolio-heading" />
+    <TableView fx:id="salePaymentsTable" minWidth="0" minHeight="130" prefHeight="145">
+        <columns>
+            <TableColumn fx:id="paymentDateColumn" text="Fecha y hora" prefWidth="140" />
+            <TableColumn fx:id="historyPaymentAmountColumn" text="Importe (COP)" prefWidth="120" />
+            <TableColumn fx:id="paymentReceiverColumn" text="Usuario ID" prefWidth="90" />
+            <TableColumn fx:id="historyPaymentMethodColumn" text="Medio de pago" prefWidth="120" />
+        </columns>
+    </TableView>
+    <Label text="Los datos históricos que no estén disponibles se indican expresamente." wrapText="true" styleClass="portfolio-help" />
+    <Label text="3. Abonar a la venta seleccionada" styleClass="portfolio-heading" />
+    <HBox fx:id="paymentPane" spacing="8.0"><VBox spacing="8" minWidth="0" prefWidth="0" HBox.hgrow="ALWAYS"><FlowPane hgap="8" vgap="8" minWidth="0">
+        <VBox spacing="3"><Label text="Importe del abono (COP)" labelFor="${paymentAmountField}"/><TextField fx:id="paymentAmountField" promptText="Abono (COP)" prefWidth="175.0" /></VBox>
+        <VBox spacing="3"><Label text="Medio de pago" labelFor="${paymentMethodCombo}"/><ComboBox fx:id="paymentMethodCombo" accessibleText="Medio de pago del abono" /></VBox>
+    </FlowPane>
+    <Label fx:id="paymentConfirmationLabel" wrapText="true" styleClass="portfolio-detail" />
+    <Label fx:id="paymentOperationStateLabel" wrapText="true" styleClass="portfolio-help" />
+    <Button fx:id="registerPaymentButton" text="Registrar abono" onAction="#handleRegisterPayment" />
+    </VBox></HBox>
+    <Label fx:id="paymentStatusLabel" wrapText="true" styleClass="portfolio-status" />
+    <Label text="4. Deuda general agregada y movimientos" styleClass="portfolio-heading" wrapText="true" />
+    <Label text="Este saldo no corresponde a una venta. El historial registra cargos y pagos por cliente, sin relacionarlos como obligaciones individuales." wrapText="true" styleClass="portfolio-help" />
+    <HBox fx:id="generalDebtPane" spacing="8.0"><VBox spacing="8" minWidth="0" prefWidth="0" HBox.hgrow="ALWAYS"><FlowPane hgap="8" vgap="8" minWidth="0">
         <TextField fx:id="generalDebtAmountField" promptText="Importe (COP)" prefWidth="135.0" />
         <ComboBox fx:id="generalDebtPaymentMethodCombo" promptText="Medio de pago"
                   accessibleText="Medio de pago del abono general" />
         <TextField fx:id="generalDebtCategoryField" promptText="Categoría" prefWidth="150.0" />
         <TextField fx:id="generalDebtDescriptionField" promptText="Descripción auditable" HBox.hgrow="ALWAYS" />
+    </FlowPane>
+    <Label fx:id="generalPaymentConfirmationLabel" wrapText="true" styleClass="portfolio-detail" />
+    <FlowPane hgap="8" vgap="8">
         <Button fx:id="registerGeneralDebtButton" text="Registrar deuda" onAction="#handleRegisterGeneralDebt" />
         <Button fx:id="payGeneralDebtButton" text="Abonar deuda general" onAction="#handlePayGeneralDebt" />
-    </FlowPane></HBox>
+    </FlowPane></VBox></HBox>
     <Label fx:id="generalDebtOperationKeyLabel" wrapText="true" />
+    <Label fx:id="generalStatusLabel" wrapText="true" styleClass="portfolio-status" />
     <FlowPane hgap="8.0" vgap="8">
         <DatePicker fx:id="movementFromDatePicker" promptText="Desde" />
         <DatePicker fx:id="movementThroughDatePicker" promptText="Hasta" />
@@ -72,7 +101,7 @@
         <Button fx:id="refreshGeneralDebtMovementsButton" text="Consultar movimientos"
                 onAction="#handleRefreshGeneralDebtMovements" />
     </FlowPane>
-    <TableView minHeight="160" fx:id="generalDebtMovementsTable" prefHeight="120.0">
+    <TableView minWidth="0" minHeight="160" fx:id="generalDebtMovementsTable" prefHeight="170.0">
         <columns>
             <TableColumn fx:id="generalDebtDateColumn" text="Fecha y hora" prefWidth="150.0" />
             <TableColumn fx:id="generalDebtTypeColumn" text="Movimiento" prefWidth="120.0" />
@@ -82,6 +111,5 @@
         </columns>
     </TableView>
     <Label fx:id="modeLabel" wrapText="true" />
-    <Label fx:id="messageLabel" wrapText="true" />
 </VBox>
 </content></ScrollPane>

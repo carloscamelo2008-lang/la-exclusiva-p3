@@ -200,7 +200,7 @@ public class AuthenticationServiceTest {
                     "/com/laexclusiva/ui/fxml/portfolio_view.fxml"));
             portfolioLoader.load();
             Label subtitle = (Label) portfolioLoader.getNamespace().get("portfolioSubtitle");
-            assertEquals("Consulta de saldos por cliente y registro de abonos a ventas.", subtitle.getText());
+            assertEquals("Consulte por cliente las ventas fiadas y la deuda general, sin mezclar sus abonos.", subtitle.getText());
             return null;
         });
         Platform.runLater(checkLabels);

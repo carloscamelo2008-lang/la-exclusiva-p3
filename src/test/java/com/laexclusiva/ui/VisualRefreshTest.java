@@ -379,8 +379,12 @@ class VisualRefreshTest {
                 var row = sales.lookupAll(".table-row-cell").stream()
                         .filter(n -> n instanceof javafx.scene.control.TableRow<?> r && r.getItem() == sales.getItems().get(0)).findFirst().orElseThrow();
                 var bounds = row.localToScene(row.getBoundsInLocal());
-                var viewport = view.localToScene(view.getViewportBounds());
-                assertTrue(bounds.getMinY() >= viewport.getMinY() - 1 && bounds.getMaxY() <= viewport.getMaxY() + 1);
+                // Medir el nodo visible evita confundir su posición con la del contenido desplazado.
+                var viewportNode = view.lookup(".viewport");
+                var viewport = viewportNode.localToScene(viewportNode.getBoundsInLocal());
+                assertTrue(bounds.getMinY() >= viewport.getMinY() - 1 && bounds.getMaxY() <= viewport.getMaxY() + 1,
+                        "Tamaño=" + size[0] + "x" + size[1] + " fila=" + bounds + " viewport=" + viewport
+                        + " scroll=" + view.getVvalue() + " contenido=" + view.getContent().getLayoutBounds());
                 ((TextField) content.lookup("#paymentAmountField")).setText("200.00");
                 snapshot(root, "portfolio-payment-" + size[0]);
                 ((Button) content.lookup("#registerPaymentButton")).fire();
@@ -394,6 +398,8 @@ class VisualRefreshTest {
     }
 
     private static void reveal(ScrollPane view, javafx.scene.Node target, double margin) {
+        // El detalle de la selección puede cambiar la altura del contenido antes del siguiente pulso.
+        view.applyCss(); view.layout();
         double top = view.getContent().sceneToLocal(target.localToScene(0, 0)).getY();
         double extent = view.getContent().getLayoutBounds().getHeight() - view.getViewportBounds().getHeight();
         if (extent > 0) view.setVvalue(Math.max(0, Math.min(1, (top - margin) / extent)));
