@@ -1,69 +1,84 @@
 <?xml version="1.0" encoding="UTF-8"?>
-
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-
 <ScrollPane fitToWidth="true" xmlns="http://javafx.com/javafx/17.0.2" xmlns:fx="http://javafx.com/fxml/1"
-            fx:controller="com.laexclusiva.ui.controller.PurchasesController" stylesheets="@../css/theme.css" styleClass="workspace">
-    <VBox spacing="10">
-        <padding><Insets top="18" right="18" bottom="18" left="18"/></padding>
-        <Label text="Compras y recepción de mercancía" style="-fx-font-size: 22px; -fx-font-weight: bold;"/>
-        <HBox spacing="10" alignment="CENTER_LEFT">
-            <Button fx:id="refreshButton" text="Actualizar compras" onAction="#handleRefresh"/>
-            <Label fx:id="messageLabel" wrapText="true" HBox.hgrow="ALWAYS"/>
-        </HBox>
-        <Label text="Proveedores" style="-fx-font-size: 16px; -fx-font-weight: bold;"/>
-        <TableView fx:id="suppliersTable" prefHeight="145"/>
-        <FlowPane fx:id="supplierEditor" hgap="8" vgap="8">
-            <TextField fx:id="supplierName" promptText="Nombre del proveedor" accessibleText="Nombre del proveedor"/>
-            <TextField fx:id="supplierTaxId" promptText="Identificación tributaria" accessibleText="Identificación tributaria"/>
-            <TextField fx:id="supplierContact" promptText="Datos de contacto" accessibleText="Datos de contacto"/>
-            <Button fx:id="createSupplierButton" text="Registrar proveedor" onAction="#handleCreateSupplier"/>
-            <Button fx:id="toggleSupplierButton" text="Activar / desactivar seleccionado" onAction="#handleToggleSupplier"/>
-        </FlowPane>
-        <Separator/>
-        <Label text="Nuevo pedido de mercancía" style="-fx-font-size: 16px; -fx-font-weight: bold;"/>
-        <Label text="Las existencias se actualizan al recibir la mercancía." wrapText="true"/>
-        <VBox fx:id="orderEditor" spacing="8">
-            <FlowPane hgap="8" vgap="8">
-                <ComboBox fx:id="supplierCombo" promptText="Proveedor activo" accessibleText="Proveedor activo" prefWidth="190"/>
-                <ComboBox fx:id="productCombo" promptText="Producto" accessibleText="Producto a pedir" prefWidth="220"/>
-                <TextField fx:id="orderBaskets" promptText="Canastas" accessibleText="Canastas pedidas" prefWidth="90"/>
-                <TextField fx:id="orderLoose" promptText="Sueltas" accessibleText="Unidades sueltas pedidas" prefWidth="90"/>
-                <Button fx:id="addOrderLineButton" text="Añadir línea" onAction="#handleAddOrderLine"/>
-            </FlowPane>
-            <Label fx:id="equivalenceLabel"/>
-            <TableView fx:id="draftOrderTable" prefHeight="115"/>
-            <FlowPane hgap="8" vgap="8">
-                <Button text="Quitar línea seleccionada" onAction="#handleRemoveOrderLine"/>
-                <TextField fx:id="orderNotes" promptText="Notas del pedido" accessibleText="Notas del pedido"/>
-                <Button fx:id="createOrderButton" text="Emitir pedido" onAction="#handleCreateOrder"/>
-            </FlowPane>
-        </VBox>
-        <Separator/>
-        <Label text="Pedidos y recepción" style="-fx-font-size: 16px; -fx-font-weight: bold;"/>
-        <TableView fx:id="ordersTable" prefHeight="150"/>
-        <Button fx:id="detailButton" text="Consultar detalle e historial" onAction="#handleLoadOrder"/>
-        <Label fx:id="selectedOrderLabel" text="Seleccione un pedido para consultar sus líneas."/>
-        <TableView fx:id="orderLinesTable" prefHeight="135"/>
-        <VBox fx:id="receiptEditor" spacing="8">
-            <FlowPane hgap="8" vgap="8">
-                <TextField fx:id="receiptBaskets" promptText="Canastas recibidas" accessibleText="Canastas recibidas"/>
-                <TextField fx:id="receiptLoose" promptText="Sueltas recibidas" accessibleText="Unidades sueltas recibidas"/>
-                <Button fx:id="addReceiptLineButton" text="Añadir línea seleccionada" onAction="#handleAddReceiptLine"/>
-            </FlowPane>
-            <TableView fx:id="draftReceiptTable" prefHeight="115"/>
-            <FlowPane hgap="8" vgap="8">
-                <Button text="Quitar línea seleccionada" onAction="#handleRemoveReceiptLine"/>
-                <TextField fx:id="receiptNotes" promptText="Notas de recepción" accessibleText="Notas de recepción"/>
-            </FlowPane>
-        </VBox>
-        <Button fx:id="receiveButton" text="Confirmar recepción" onAction="#handleReceive"/>
-        <Label fx:id="receiptMessageLabel" wrapText="true"/>
-        <Label fx:id="receiptKeyLabel" wrapText="true"/>
-        <Label text="Historial de recepciones" style="-fx-font-size: 16px; -fx-font-weight: bold;"/>
-        <Button fx:id="refreshHistoryButton" text="Actualizar historial" onAction="#handleRefreshHistory"/>
-        <TableView fx:id="historyTable" prefHeight="145"/>
+ fx:controller="com.laexclusiva.ui.controller.PurchasesController" stylesheets="@../css/theme.css" styleClass="workspace">
+ <VBox spacing="12" minWidth="0">
+  <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+  <Label text="Compras y recepción" styleClass="purchase-title"/>
+  <Label text="Prepare el pedido y registre únicamente la mercancía que recibe. Sin costos ni pagos a proveedores en esta etapa." wrapText="true" styleClass="purchase-help"/>
+  <FlowPane hgap="10" vgap="8"><Button fx:id="refreshButton" text="Actualizar compras" onAction="#handleRefresh"/></FlowPane>
+  <Label fx:id="messageLabel" wrapText="true" styleClass="purchase-message"/>
+  <Label fx:id="uncertainCreationLabel" wrapText="true" styleClass="purchase-help"/>
+  <Button fx:id="verifyUncertainButton" text="Ya consulté y verifiqué el resultado" onAction="#handleVerifyUncertain"/>
+  <Label text="1. Proveedor del pedido" styleClass="purchase-heading"/>
+  <ComboBox fx:id="supplierCombo" promptText="Seleccione un proveedor activo" accessibleText="Proveedor activo para nuevo pedido" maxWidth="Infinity"/>
+  <Label fx:id="supplierInfoLabel" minWidth="0" maxWidth="Infinity" wrapText="true" styleClass="purchase-summary"/>
+  <TitledPane fx:id="supplierDirectoryPane" text="Directorio y gestión de proveedores" expanded="false" animated="false">
+   <VBox spacing="8" minWidth="0">
+    <TableView fx:id="suppliersTable" prefHeight="145" minHeight="130" minWidth="0"/>
+    <Label text="Seleccione una fila para editar. Nuevo limpia el formulario; Registrar crea otro proveedor. La identificación tributaria es opcional y no garantiza unicidad." wrapText="true" styleClass="purchase-help"/>
+    <VBox fx:id="supplierEditor" spacing="8" minWidth="0" styleClass="purchase-editor">
+     <FlowPane hgap="8" vgap="8">
+      <VBox spacing="3"><Label text="Nombre"/><TextField fx:id="supplierName" promptText="Nombre del proveedor" accessibleText="Nombre del proveedor"/></VBox>
+      <VBox spacing="3"><Label text="Identificación tributaria"/><TextField fx:id="supplierTaxId" promptText="Opcional" accessibleText="Identificación tributaria"/></VBox>
+      <VBox spacing="3"><Label text="Contacto"/><TextField fx:id="supplierContact" promptText="Teléfono o dirección" accessibleText="Datos de contacto"/></VBox>
+     </FlowPane>
+     <FlowPane hgap="8" vgap="8">
+      <Button text="Nuevo" onAction="#handleNewSupplier"/>
+      <Button fx:id="createSupplierButton" text="Registrar proveedor" onAction="#handleCreateSupplier"/>
+      <Button fx:id="updateSupplierButton" text="Guardar cambios del seleccionado" onAction="#handleUpdateSupplier"/>
+      <Button fx:id="toggleSupplierButton" text="Activar / desactivar seleccionado" onAction="#handleToggleSupplier"/>
+     </FlowPane>
     </VBox>
+   </VBox>
+  </TitledPane>
+  <Label text="2. Productos y cantidades" styleClass="purchase-heading"/>
+  <VBox fx:id="orderEditor" spacing="10" minWidth="0" styleClass="purchase-editor">
+   <ComboBox fx:id="productCombo" promptText="Producto · volumen · capacidad" accessibleText="Producto a pedir" maxWidth="Infinity"/>
+   <FlowPane hgap="8" vgap="8">
+    <VBox spacing="3"><Label text="Canastas completas" labelFor="${orderBaskets}"/><TextField fx:id="orderBaskets" promptText="Canastas" accessibleText="Canastas pedidas" prefWidth="200" minWidth="190"/></VBox>
+    <VBox spacing="3"><Label text="Unidades sueltas" labelFor="${orderLoose}"/><TextField fx:id="orderLoose" promptText="Unidades" accessibleText="Unidades sueltas pedidas" prefWidth="200" minWidth="190"/></VBox>
+   </FlowPane>
+   <Label fx:id="equivalenceLabel" wrapText="true" styleClass="purchase-help"/>
+   <FlowPane hgap="8" vgap="8"><Button fx:id="addOrderLineButton" text="Agregar producto" onAction="#handleAddOrderLine"/>
+    <Button fx:id="updateOrderLineButton" text="Modificar línea seleccionada" onAction="#handleUpdateOrderLine"/>
+    <Button fx:id="removeOrderLineButton" text="Retirar línea seleccionada" onAction="#handleRemoveOrderLine"/></FlowPane>
+   <TableView fx:id="draftOrderTable" prefHeight="145" minHeight="130" minWidth="0"/>
+   <Label text="Notas del pedido"/><TextField fx:id="orderNotes" promptText="Observaciones opcionales" accessibleText="Notas del pedido"/>
+   <Label text="3. Revisar y emitir" styleClass="purchase-heading"/>
+   <Label fx:id="orderSummaryLabel" minWidth="0" maxWidth="Infinity" wrapText="true" styleClass="purchase-summary"/>
+   <Button fx:id="createOrderButton" text="Emitir pedido" onAction="#handleCreateOrder"/>
+  </VBox>
+  <Separator/>
+  <Label text="4. Pedidos y recepción de mercancía" styleClass="purchase-heading" wrapText="true"/>
+  <FlowPane hgap="8" vgap="8"><Label text="Estado del pedido"/><ComboBox fx:id="statusFilter" accessibleText="Filtrar pedidos por estado"/></FlowPane>
+  <TableView fx:id="ordersTable" prefHeight="160" minHeight="140" minWidth="0"/>
+  <FlowPane hgap="8" vgap="8"><Button fx:id="detailButton" text="Consultar detalle e historial" onAction="#handleLoadOrder"/>
+   <Button fx:id="cancelOrderButton" text="Cancelar lo pendiente" onAction="#handleCancelOrder"/></FlowPane>
+  <Label fx:id="selectedOrderLabel" minWidth="0" maxWidth="Infinity" text="Seleccione un pedido para consultar sus líneas." wrapText="true" styleClass="purchase-summary"/>
+  <TableView fx:id="orderLinesTable" prefHeight="160" minHeight="140" minWidth="0"/>
+  <VBox fx:id="receiptEditor" spacing="8" minWidth="0" styleClass="purchase-editor">
+   <Label text="Cantidades que recibe ahora" styleClass="purchase-heading"/>
+   <Label text="Seleccione la línea del pedido. Se utiliza su capacidad histórica, aunque el catálogo haya cambiado." wrapText="true" styleClass="purchase-help"/>
+   <FlowPane hgap="8" vgap="8">
+    <VBox spacing="3"><Label text="Canastas recibidas" labelFor="${receiptBaskets}"/><TextField fx:id="receiptBaskets" promptText="Canastas" accessibleText="Canastas recibidas" prefWidth="200" minWidth="190"/></VBox>
+    <VBox spacing="3"><Label text="Unidades sueltas" labelFor="${receiptLoose}"/><TextField fx:id="receiptLoose" promptText="Unidades" accessibleText="Unidades sueltas recibidas" prefWidth="200" minWidth="190"/></VBox>
+   </FlowPane>
+   <FlowPane hgap="8" vgap="8"><Button fx:id="addReceiptLineButton" text="Añadir línea seleccionada" onAction="#handleAddReceiptLine"/>
+    <Button text="Quitar línea seleccionada" onAction="#handleRemoveReceiptLine"/></FlowPane>
+   <TableView fx:id="draftReceiptTable" prefHeight="130" minHeight="120" minWidth="0"/>
+   <Label text="Notas de recepción"/><TextField fx:id="receiptNotes" promptText="Observaciones opcionales" accessibleText="Notas de recepción"/>
+  </VBox>
+  <Label text="5. Confirmación de recepción" styleClass="purchase-heading"/>
+  <Label fx:id="receiptSummaryLabel" minWidth="0" maxWidth="Infinity" wrapText="true" styleClass="purchase-summary"/>
+  <Label fx:id="receiptKeyLabel" wrapText="true" styleClass="purchase-help"/>
+  <Label fx:id="receiptEvidenceLabel" wrapText="true" minWidth="0" maxWidth="Infinity" styleClass="purchase-message"/>
+  <Button fx:id="receiveButton" text="Confirmar recepción" onAction="#handleReceive"/>
+  <Label fx:id="receiptMessageLabel" wrapText="true" styleClass="purchase-message"/>
+  <Label text="Historial real de recepciones" styleClass="purchase-heading"/>
+  <Button fx:id="refreshHistoryButton" text="Actualizar historial" onAction="#handleRefreshHistory"/>
+  <TableView fx:id="historyTable" prefHeight="165" minHeight="145" minWidth="0"/>
+ </VBox>
 </ScrollPane>
