@@ -182,8 +182,10 @@ class IdentityValidationPlanTest {
     @Test
     void productImageMigrationAddsOnlyAnOptionalValidatedReference() throws Exception {
         String migration = Files.readString(Path.of("database/migrations/V114__product_image_reference.sql"));
+        assertTrue(migration.indexOf("BEGIN;") < migration.indexOf("ALTER TABLE beer_product"));
         assertTrue(migration.contains("ADD COLUMN image_filename VARCHAR(68)"));
         assertTrue(migration.contains("image_filename IS NULL OR image_filename ~"));
+        assertTrue(migration.indexOf("COMMENT ON COLUMN beer_product.image_filename") < migration.lastIndexOf("COMMIT;"));
         assertFalse(migration.toUpperCase(java.util.Locale.ROOT).contains("DROP "));
         assertFalse(migration.toUpperCase(java.util.Locale.ROOT).contains("DELETE "));
         assertFalse(migration.toUpperCase(java.util.Locale.ROOT).contains("TRUNCATE"));

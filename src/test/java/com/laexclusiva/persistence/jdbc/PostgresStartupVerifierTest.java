@@ -35,7 +35,7 @@ class PostgresStartupVerifierTest {
             Map.entry("customer_collection_profile", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("customer_collection_reminder", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("sale", Set.of("SELECT", "INSERT", "UPDATE (id)")),
-            Map.entry("beer_product", Set.of("SELECT", "INSERT")),
+            Map.entry("beer_product", Set.of("SELECT", "INSERT", "UPDATE (image_filename)")),
             Map.entry("sale_line", Set.of("SELECT", "INSERT")),
             Map.entry("sale_payment", Set.of("SELECT", "INSERT")),
             Map.entry("stock_movement", Set.of("SELECT", "INSERT")),
@@ -117,6 +117,14 @@ class PostgresStartupVerifierTest {
         fixture.grants.put("sale", Set.of("SELECT", "INSERT"));
         var failure = assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INSUFFICIENT_PRIVILEGES);
         assertTrue(failure.getMessage().contains("UPDATE (id) sobre public.sale"));
+    }
+
+    @Test
+    void rejectsMissingProductImageColumnUpdatePrivilege() {
+        Fixture fixture = new Fixture();
+        fixture.grants.put("beer_product", Set.of("SELECT", "INSERT"));
+        var failure = assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INSUFFICIENT_PRIVILEGES);
+        assertTrue(failure.getMessage().contains("UPDATE (image_filename) sobre public.beer_product"));
     }
 
     @Test
@@ -205,7 +213,8 @@ class PostgresStartupVerifierTest {
                             catalogRows.add(new Object[]{table, column,
                                     permissions.contains("SELECT"), permissions.contains("INSERT"),
                                     permissions.contains("UPDATE"), permissions.contains("DELETE"),
-                                    permissions.contains("UPDATE (id)")});
+                                    column.equals("id") && permissions.contains("UPDATE (id)"),
+                                    column.equals("image_filename") && permissions.contains("UPDATE (image_filename)")});
                         }));
                         yield rows(catalogRows.toArray(Object[][]::new));
                     }

@@ -17,6 +17,7 @@ import java.util.Set;
 public final class PostgresStartupVerifier {
     private static final List<String> TABLE_PRIVILEGES = List.of("SELECT", "INSERT", "UPDATE", "DELETE");
     private static final String SALE_ROW_LOCK = "UPDATE (id)";
+    private static final String PRODUCT_IMAGE_UPDATE = "UPDATE (image_filename)";
     private static final Map<String, List<String>> REQUIRED_PRIVILEGES = requiredPrivileges();
     private static final List<String> REQUIRED_COLUMNS = List.of(
             "seller.active", "customer.legacy_credit_limit", "beer_product.image_filename",
@@ -31,11 +32,12 @@ public final class PostgresStartupVerifier {
                 "purchase_order", "purchase_order_line", "customer_collection_profile", "customer_collection_reminder")) {
             privileges.put(table, List.of("SELECT", "INSERT", "UPDATE"));
         }
-        for (String table : List.of("beer_product", "stock_movement", "sale_line", "sale_payment",
+        for (String table : List.of("stock_movement", "sale_line", "sale_payment",
                 "customer_general_debt_movement", "cash_movement", "goods_receipt", "goods_receipt_line",
                 "customer_collection_follow_up", "administrative_audit_event")) {
             privileges.put(table, List.of("SELECT", "INSERT"));
         }
+        privileges.put("beer_product", List.of("SELECT", "INSERT", PRODUCT_IMAGE_UPDATE));
         // SaleRepositoryJdbc bloquea la cabecera con FOR UPDATE OF s al registrar abonos.
         privileges.put("sale", List.of("SELECT", "INSERT", SALE_ROW_LOCK));
         return privileges;
@@ -95,6 +97,9 @@ public final class PostgresStartupVerifier {
                            pg_catalog.has_table_privilege(current_user, c.oid, 'DELETE'),
                            CASE WHEN c.relname = 'sale' AND a.attname = 'id'
                                 THEN pg_catalog.has_column_privilege(current_user, c.oid, a.attnum, 'UPDATE')
+                                ELSE false END,
+                           CASE WHEN c.relname = 'beer_product' AND a.attname = 'image_filename'
+                                THEN pg_catalog.has_column_privilege(current_user, c.oid, a.attnum, 'UPDATE')
                                 ELSE false END
                     FROM pg_catalog.pg_class c
                     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -113,6 +118,9 @@ public final class PostgresStartupVerifier {
                     }
                     if (rows.getBoolean(7)) {
                         privileges.add(SALE_ROW_LOCK);
+                    }
+                    if (rows.getBoolean(8)) {
+                        privileges.add(PRODUCT_IMAGE_UPDATE);
                     }
                 }
             }

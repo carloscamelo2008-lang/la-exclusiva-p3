@@ -79,6 +79,7 @@ GRANT SELECT, INSERT ON public.beer_product, public.sale, public.sale_line,
     public.sale_payment, public.customer_general_debt_movement, public.stock_movement,
     public.cash_movement, public.goods_receipt, public.goods_receipt_line,
     public.customer_collection_follow_up, public.administrative_audit_event TO la_exclusiva_app;
+GRANT UPDATE (image_filename) ON public.beer_product TO la_exclusiva_app;
 GRANT UPDATE (id) ON public.sale TO la_exclusiva_app;
 ```
 
@@ -88,7 +89,7 @@ GRANT UPDATE (id) ON public.sale TO la_exclusiva_app;
 | `customer` | SELECT, INSERT, UPDATE, DELETE | Mantener clientes y saldos, y eliminar según las reglas del repositorio |
 | `user_account` | SELECT, INSERT, UPDATE | Gestionar cuentas, estado y credenciales |
 | `seller` | SELECT, INSERT, UPDATE | Registrar, consultar y cambiar el estado |
-| `beer_product` | SELECT, INSERT | Registrar productos y consultar el catálogo |
+| `beer_product` | SELECT, INSERT, UPDATE (`image_filename`) | Registrar y consultar productos; actualizar únicamente la referencia de fotografía |
 | `product_price` | SELECT, INSERT, UPDATE | Registrar y modificar precios |
 | `inventory_item` | SELECT, INSERT, UPDATE | Crear, consultar y ajustar existencias |
 | `stock_movement` | SELECT, INSERT | Registrar y consultar movimientos de inventario |
