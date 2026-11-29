@@ -1061,3 +1061,24 @@ cero errores); esos 71 casos no se consideran pruebas PostgreSQL aprobadas. Un p
 laboratorio falló antes de conectar a PostgreSQL porque faltaba copiar `.github` al contenedor
 temporal; `actions-lab.py` ahora incluye esa carpeta y `IdentityValidationPlanTest` verifica la
 preparación. La repetición completa pasó. No se utilizaron bases persistentes ni credenciales locales.
+
+### Revisión de permisos y almacenamiento de fotografías (2026-11-28)
+
+El rol aplicativo requiere `UPDATE (image_filename)` y no `UPDATE` de toda `beer_product`. Un smoke
+test PostgreSQL usa un login de privilegios mínimos para guardar y volver a consultar la referencia,
+y comprueba que se rechazan escrituras sobre otras columnas. El resultado real queda pendiente de
+la corrida del laboratorio aislado tras publicar esta revisión; las pruebas locales omitieron el
+acceso PostgreSQL al no recibir configuración y no se conectaron a bases existentes.
+
+La migración V114 ejecuta en una única transacción la creación de `image_filename`, su restricción
+y su comentario. La escritura local prepara una imagen en archivo temporal del mismo directorio y
+la publica sin reemplazo; la lectura vuelve a validar tamaño máximo, formato, dimensiones e
+integridad SHA-256. Los archivos ausentes, corruptos o alterados se representan como fotografía no
+disponible, sin bloquear la pantalla. Ninguna migración se aplicó a una base persistente durante
+esta tarea.
+
+Con JDK 17.0.18 y Maven 3.10.0, las regresiones dirigidas terminaron con 48 casos: 45 aprobados,
+cero fallidos, cero errores y 3 omitidos por falta de PostgreSQL local. `mvn clean verify` terminó
+BUILD SUCCESS con 940 casos: 869 aprobados, cero fallidos, cero errores y 71 omitidos; estas
+omisiones no se cuentan como pruebas PostgreSQL aprobadas. El laboratorio de CI debe aportar la
+evidencia PostgreSQL real antes de dar esa validación por completada.

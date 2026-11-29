@@ -626,3 +626,13 @@ instalación, incluyendo login SCRAM del rol de aplicación y rechazos de mutaci
 24 omisiones incluyen las tres pruebas del verificador, que sí se ejecutaron en la corrida dedicada.
 Jesús debe integrar estos ajustes en su siguiente línea de trabajo, donde activará el verificador al
 arranque (`feature/jesus-commercial-startup`); el PR #30 fusionado no se modificó desde esta rama.
+
+### Permiso mínimo para referencias de fotografía (2026-11-28)
+
+El rol aplicativo que actualiza fotografías necesita únicamente `UPDATE (image_filename)` sobre
+`public.beer_product`; no requiere `UPDATE` general de la tabla. `PostgresStartupVerifier` comprueba
+el privilegio de columna mediante `has_column_privilege`, y el smoke test inicia sesión como el rol
+aplicativo temporal, guarda y consulta una referencia ficticia, y confirma que no puede actualizar
+el nombre del producto ni la tabla en general. El fixture se limita a su producto y rol propios.
+La corrida local no tuvo variables de PostgreSQL, por lo que esta comprobación queda pendiente del
+laboratorio PostgreSQL efímero de CI; no se infiere su éxito de las pruebas simuladas.

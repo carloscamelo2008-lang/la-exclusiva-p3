@@ -152,3 +152,12 @@ instalación sobre el esquema ya creado. El check general de Maven reportó 936 
 omitidas porque no configura el laboratorio PostgreSQL; no se contaron como aprobadas. El primer
 intento CI se detuvo antes de las pruebas por una carpeta `.github` ausente en el volumen temporal;
 la copia del laboratorio se corrigió y una regresión valida que incluya el workflow.
+
+### Cambio de V114 para referencia de imagen (2026-11-28)
+
+En esta rama V114 agrupa `ALTER TABLE` para `beer_product.image_filename`, la restricción
+`ck_beer_product_image_filename` y el comentario en `BEGIN`/`COMMIT`. No se modifican migraciones
+anteriores. El permiso aplicativo complementario se concede por columna (`UPDATE (image_filename)`)
+en `database/README.md`; el smoke del rol aplicativo debe verificar la operación permitida y el
+rechazo de escrituras en columnas restantes. La aplicación de V114 en esta revisión se limita al
+laboratorio efímero de CI y no debe repetirse sobre una base existente.

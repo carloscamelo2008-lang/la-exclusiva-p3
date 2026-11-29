@@ -140,3 +140,22 @@ Los nueve commits anteriores y las cuatro correcciones descritas permanecen en e
 - El check CI Maven ejecutó `xvfb-run -a mvn --batch-mode --no-transfer-progress clean verify` con Temurin 17.0.21: **936 pruebas, 865 aprobadas, 0 fallidas, 0 errores y 71 omitidas**, `BUILD SUCCESS`. Esa ejecución general no configura PostgreSQL; las omisiones no se cuentan como aprobadas y la validación real se informa por separado mediante el laboratorio.
 - Los cuatro runs asociados al HEAD (`46208501514`, `46208501521`, `46208494774`, `46208494884`) finalizaron exitosamente. Persisten advertencias no bloqueantes de OpenJFX/módulo sin nombre y el aviso de deprecación Node 20 de `actions/setup-java@v4`. El repositorio no añadió credenciales ni archivos del laboratorio.
 - Este fallo fue de preparación del contenedor y no llegó a ejecutar pruebas SQL; se corrigió sin omitir pruebas ni reducir el aislamiento. El arranque del verificador y el trigger sobre `sale.id` continúan pendientes de Jesús; la integración visual de imágenes y FXML sigue pendiente de Daniel.
+
+### Ajustes solicitados en la revisión del PR #31 (2026-11-28)
+
+- El privilegio de escritura para fotos se limita a `UPDATE (image_filename)`; el verificador y el
+  smoke de PostgreSQL comprueban el permiso del rol aplicativo y el rechazo de privilegios más
+  amplios.
+- V114 crea la columna, restricción y comentario en una transacción. Las migraciones anteriores no
+  se modificaron.
+- La carga de imágenes publica desde un archivo temporal completo en el mismo directorio, sin
+  reemplazar archivos existentes. Al leer, se vuelven a verificar tamaño, formato y SHA-256; una
+  referencia inválida o archivo alterado produce estado alternativo en la interfaz.
+- El botón «Actualizar fotografía» se deshabilita para trabajadores sin `MANAGE_PRODUCTS`; la
+  comprobación de permiso del backend se mantiene.
+- El mensaje de ubicación del estado de cuenta ocupa el ancho de la ventana y permite envolver la
+  ruta larga en resoluciones estrechas sin rehacer el diseño del informe.
+- Verificación local JDK 17.0.18/Maven 3.10.0: pruebas dirigidas 45 aprobadas, 3 PostgreSQL omitidas;
+  `mvn clean verify`: 940 casos, 869 aprobados, cero fallidos/errores y 71 omitidos. No se utilizó
+  ni modificó una base local. La validación PostgreSQL real de esta revisión queda pendiente del
+  laboratorio de CI y se registrará con su ejecución efectiva.
