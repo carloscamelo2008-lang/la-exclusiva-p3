@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.laexclusiva.model.CommercialReportPeriod;
+import com.laexclusiva.model.DailySalesReceiptsReportRow;
 import com.laexclusiva.model.InitialCatalog;
 import com.laexclusiva.model.InsufficientStockException;
 import com.laexclusiva.model.MovementType;
@@ -18,12 +20,23 @@ import com.laexclusiva.repository.CustomerRepository;
 import com.laexclusiva.repository.InMemoryInventoryRepository;
 import com.laexclusiva.repository.InMemoryProductRepository;
 import com.laexclusiva.repository.InMemorySaleRepository;
+import com.laexclusiva.repository.InMemoryCommercialReportQuery;
 import com.laexclusiva.repository.InMemoryStockMovementRepository;
 import com.laexclusiva.repository.SellerRepository;
+import com.laexclusiva.time.BusinessTime;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.TimeZone;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 
 class SaleServiceTest {
 
@@ -77,6 +90,44 @@ class SaleServiceTest {
         assertEquals(0, inventory.availableUnits("COSTENITA_175"));
         assertEquals(0, inventory.availableUnits("POKER_750"));
         assertEquals(7, inventory.availableUnits("POKER_250"));
+    }
+
+    @Test
+    @ResourceLock("java.util.TimeZone")
+    void recordsSaleAndInstallmentOnBogotaBusinessDatesWhenJvmRunsInUtc() {
+        TimeZone originalTimeZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        try {
+            MutableClock clock = new MutableClock(Instant.parse("2026-11-30T04:59:00Z"), ZoneOffset.UTC);
+            SaleService controlledSales = new SaleService(saleRepository, products, inventory, customers, sellers, clock);
+            InMemorySalesWorkflow workflow = new InMemorySalesWorkflow(controlledSales, customers);
+            InMemoryCustomerGeneralDebtWorkflow generalDebt = new InMemoryCustomerGeneralDebtWorkflow(customers, workflow);
+            InMemoryCashWorkflow cash = new InMemoryCashWorkflow(workflow, generalDebt);
+            InMemoryCommercialReportQuery reports = new InMemoryCommercialReportQuery(workflow, cash);
+            inventory.addStock("POKER_250", 0, 2, "Fixture de zona horaria");
+
+            Sale sale = workflow.registerSale(List.of(request("POKER_250", SalePresentation.UNIT, 1)),
+                    seller.getId(), "C001", new BigDecimal("1000.00"), "timezone-sale-key",
+                    com.laexclusiva.model.PaymentMethod.OTRO);
+            assertEquals(LocalDateTime.of(2026, 11, 29, 23, 59), sale.getCreatedAt());
+            assertEquals(sale.getCreatedAt(), sale.getPayments().get(0).getTimestamp());
+
+            clock.setInstant(Instant.parse("2026-11-30T05:01:00Z"));
+            Sale paid = workflow.registerPayment(sale.getId(), new BigDecimal("500.00"), "timezone-payment-key",
+                    com.laexclusiva.model.PaymentMethod.OTRO);
+            assertEquals(LocalDateTime.of(2026, 11, 30, 0, 1), paid.getPayments().get(1).getTimestamp());
+
+            List<DailySalesReceiptsReportRow> receipts = reports.salesReceiptsByEffectiveDate(
+                    new CommercialReportPeriod(LocalDate.of(2026, 11, 29), LocalDate.of(2026, 11, 30)));
+            assertEquals(2, receipts.size());
+            assertEquals(LocalDate.of(2026, 11, 29), receipts.get(0).effectiveDate());
+            assertEquals(0, new BigDecimal("1000.00").compareTo(receipts.get(0).amount()));
+            assertEquals(LocalDate.of(2026, 11, 30), receipts.get(1).effectiveDate());
+            assertEquals(0, new BigDecimal("500.00").compareTo(receipts.get(1).amount()));
+            assertEquals(BusinessTime.ZONE, BusinessTime.systemClock().getZone());
+        } finally {
+            TimeZone.setDefault(originalTimeZone);
+        }
     }
 
     @Test
@@ -393,6 +444,25 @@ class SaleServiceTest {
 
     private static StockRequest request(String productId, SalePresentation presentation, int quantity) {
         return new StockRequest(productId, presentation, quantity);
+    }
+
+    private static final class MutableClock extends Clock {
+        private final AtomicReference<Instant> instant;
+        private final ZoneId zone;
+
+        private MutableClock(Instant instant, ZoneId zone) {
+            this(new AtomicReference<>(instant), zone);
+        }
+
+        private MutableClock(AtomicReference<Instant> instant, ZoneId zone) {
+            this.instant = instant;
+            this.zone = zone;
+        }
+
+        private void setInstant(Instant value) { instant.set(value); }
+        @Override public ZoneId getZone() { return zone; }
+        @Override public Clock withZone(ZoneId value) { return new MutableClock(instant, value); }
+        @Override public Instant instant() { return instant.get(); }
     }
 
     private static final class FailingSaleRepository extends InMemorySaleRepository {

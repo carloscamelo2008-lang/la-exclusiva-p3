@@ -28,6 +28,7 @@ class ApplicationServicesTest {
         assertTrue(services.identity().users().findAll().isEmpty(), "La composición no aprovisiona cuentas ficticias.");
         assertNotNull(services.purchases());
         assertNotNull(services.collectionAssistant());
+        assertNotNull(services.commercialReporting());
         assertNotNull(services.administrativeAudit());
     }
 
@@ -60,6 +61,7 @@ class ApplicationServicesTest {
                 DatabaseConfig.USER_ENV, "fixture-user",
                 DatabaseConfig.PASSWORD_ENV, "fixture-password-not-used"));
         assertTrue(commercialDefault.postgresMode(), "La configuración comercial usa PostgreSQL por defecto.");
+        assertNotNull(commercialDefault.commercialReporting());
         assertFalse(ApplicationServices.fromEnvironment(Map.of(
                 ApplicationServices.MODE_ENV, ApplicationServices.MEMORY_MODE)).postgresMode());
     }
