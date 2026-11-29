@@ -1050,3 +1050,14 @@ rechazara rutas o extensiones inválidas. La prueba JavaFX/PostgreSQL de login r
 de administrador/trabajador pasó 1/1. Al final, la consulta de solo lectura confirmó en cero las
 tablas de fixtures y el clúster efímero se detuvo. No se usaron el servicio PostgreSQL de 5432,
 `la_exclusiva` ni otra base comercial.
+
+### Revalidación del laboratorio CI tras integrar el PR #30
+
+En el HEAD `cbd54cd68269b64ff419580f6a128539384da592`, el laboratorio aislado de PostgreSQL 18 y
+Java 17 ejecutó **122 pruebas PostgreSQL reales**, todas aprobadas, sin fallos, errores ni omisiones.
+El escenario comercial repitió las comprobaciones de instalación de las 18 migraciones, V113 y
+V114. La prueba general de Maven de CI reportó 936 casos (865 aprobados, 71 omitidos, cero fallos y
+cero errores); esos 71 casos no se consideran pruebas PostgreSQL aprobadas. Un primer intento del
+laboratorio falló antes de conectar a PostgreSQL porque faltaba copiar `.github` al contenedor
+temporal; `actions-lab.py` ahora incluye esa carpeta y `IdentityValidationPlanTest` verifica la
+preparación. La repetición completa pasó. No se utilizaron bases persistentes ni credenciales locales.

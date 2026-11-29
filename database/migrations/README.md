@@ -141,3 +141,14 @@ Estas tres pruebas del verificador sí pasaron 3/3 en la corrida de despliegue d
 ## Medios de pago históricos
 
 Los recibos de caja históricos sin medio informado conservan `NULL`. Las llamadas compatibles que omiten el medio usan `OTRO`; los abonos generales históricos se pueden reintentar con ese valor sin cambiar el recibo original.
+
+## Validación CI posterior a V113/V114
+
+El laboratorio efímero del PR #31 en el HEAD `cbd54cd68269b64ff419580f6a128539384da592` ejecutó
+122 pruebas PostgreSQL reales con PostgreSQL 18 y Java 17: **122 aprobadas, cero fallidas, cero
+errores y cero omitidas**. El escenario comercial verificó las 18 migraciones del instalador, la
+preservación histórica de V113, las restricciones de imagen de V114 y el rechazo de una segunda
+instalación sobre el esquema ya creado. El check general de Maven reportó 936 pruebas, con 71
+omitidas porque no configura el laboratorio PostgreSQL; no se contaron como aprobadas. El primer
+intento CI se detuvo antes de las pruebas por una carpeta `.github` ausente en el volumen temporal;
+la copia del laboratorio se corrigió y una regresión valida que incluya el workflow.
