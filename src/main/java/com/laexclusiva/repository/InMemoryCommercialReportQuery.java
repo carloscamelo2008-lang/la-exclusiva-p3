@@ -1,5 +1,6 @@
 package com.laexclusiva.repository;
 
+import com.laexclusiva.model.BeerProduct;
 import com.laexclusiva.model.CashCategory;
 import com.laexclusiva.model.CashDirection;
 import com.laexclusiva.model.CashMovement;
@@ -9,30 +10,48 @@ import com.laexclusiva.model.DailySalesReceiptsReportRow;
 import com.laexclusiva.model.Sale;
 import com.laexclusiva.model.SaleLine;
 import com.laexclusiva.model.SalesBySellerProductReportRow;
+import com.laexclusiva.model.Seller;
 import com.laexclusiva.service.CashWorkflow;
 import com.laexclusiva.service.SalesWorkflow;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.stream.Collectors;
 
 /** Implementación de lectura en memoria que conserva el mismo contrato de los reportes JDBC. */
 public final class InMemoryCommercialReportQuery implements CommercialReportQuery {
     private final SalesWorkflow sales;
     private final CashWorkflow cash;
+    private final SellerRepositoryInterface sellers;
+    private final ProductRepository products;
 
     /** @param sales flujo de ventas de la composición en memoria
      *  @param cash libro de caja de la misma composición
      *  @throws IllegalArgumentException si alguna dependencia es nula */
     public InMemoryCommercialReportQuery(SalesWorkflow sales, CashWorkflow cash) {
+        this(sales, cash, null, null);
+    }
+
+    /** Crea el reporte con repositorios para presentar etiquetas actuales de entidades.
+     *
+     * @param sales flujo de ventas de la composición en memoria
+     * @param cash libro de caja de la misma composición
+     * @param sellers repositorio para resolver el nombre actual del vendedor, si existe
+     * @param products repositorio para resolver el nombre actual del producto, si existe
+     * @throws IllegalArgumentException si el flujo de ventas o caja es nulo
+     */
+    public InMemoryCommercialReportQuery(SalesWorkflow sales, CashWorkflow cash,
+                                         SellerRepositoryInterface sellers, ProductRepository products) {
         if (sales == null || cash == null) throw new IllegalArgumentException("Ventas y caja son obligatorias.");
         this.sales = sales;
         this.cash = cash;
+        this.sellers = sellers;
+        this.products = products;
     }
 
     @Override
@@ -47,21 +66,36 @@ public final class InMemoryCommercialReportQuery implements CommercialReportQuer
             for (SaleLine line : sale.getLines()) {
                 var product = line.getProduct();
                 if (filter.productId() != null && !filter.productId().equals(product.getId())) continue;
-                Key key = new Key(sellerId, sale.getSeller().getName(), product.getId(), product.getName());
+                Key key = new Key(sellerId, product.getId());
                 Totals value = totals.computeIfAbsent(key, ignored -> new Totals());
                 value.saleIds.add(sale.getId());
+                value.rememberNames(sale.getSeller().getName(), sale.getCreatedAt(), product.getName());
                 value.unitsSold = Math.addExact(value.unitsSold, Math.multiplyExact((long) line.getQuantity(),
                         line.getPresentation().unitsToDiscount(line.getUnitsPerBasketSnapshot())));
                 value.invoiced = value.invoiced.add(line.getSubtotal());
             }
         }
-        Comparator<Key> order = Comparator.comparing(Key::sellerName).thenComparing(Key::sellerId)
-                .thenComparing(Key::productName).thenComparing(Key::productId);
-        return totals.entrySet().stream().sorted(Map.Entry.comparingByKey(order))
-                .map(entry -> new SalesBySellerProductReportRow(entry.getKey().sellerId(), entry.getKey().sellerName(),
-                        entry.getKey().productId(), entry.getKey().productName(), entry.getValue().saleIds.size(),
-                        entry.getValue().unitsSold, entry.getValue().invoiced))
+        return totals.entrySet().stream().map(entry -> {
+                    String sellerName = currentSellerName(entry.getKey().sellerId(), entry.getValue().sellerName);
+                    String productName = currentProductName(entry.getKey().productId(), entry.getValue().productName);
+                    return new PresentedRow(entry.getKey(), entry.getValue(), sellerName, productName);
+                })
+                .sorted(Comparator.comparing(PresentedRow::sellerName).thenComparing(row -> row.key().sellerId())
+                        .thenComparing(PresentedRow::productName).thenComparing(row -> row.key().productId()))
+                .map(row -> new SalesBySellerProductReportRow(row.key().sellerId(), row.sellerName(),
+                        row.key().productId(), row.productName(), row.totals().saleIds.size(),
+                        row.totals().unitsSold, row.totals().invoiced))
                 .toList();
+    }
+
+    private String currentSellerName(String sellerId, String historicalName) {
+        return sellers == null ? historicalName : sellers.findById(sellerId)
+                .map(Seller::getName).orElse(historicalName);
+    }
+
+    private String currentProductName(String productId, String historicalName) {
+        return products == null ? historicalName : products.findById(productId)
+                .map(BeerProduct::getName).orElse(historicalName);
     }
 
     @Override
@@ -89,12 +123,33 @@ public final class InMemoryCommercialReportQuery implements CommercialReportQuer
                 && "SALE_INSTALLMENT".equals(movement.sourceType()));
     }
 
-    private record Key(String sellerId, String sellerName, String productId, String productName) { }
+    private record Key(String sellerId, String productId) { }
+    private record PresentedRow(Key key, Totals totals, String sellerName, String productName) { }
 
     private static final class Totals {
         private final Set<String> saleIds = new HashSet<>();
         private long unitsSold;
         private long receiptCount;
         private BigDecimal invoiced = BigDecimal.ZERO;
+        private String sellerName;
+        private String productName;
+        private LocalDateTime latestSaleAt;
+
+        private void rememberNames(String seller, LocalDateTime soldAt, String product) {
+            if (latestSaleAt == null || soldAt.isAfter(latestSaleAt)) {
+                latestSaleAt = soldAt;
+                sellerName = seller;
+                productName = product;
+            } else if (soldAt.equals(latestSaleAt)) {
+                sellerName = preferredName(sellerName, seller);
+                productName = preferredName(productName, product);
+            }
+        }
+
+        private static String preferredName(String current, String candidate) {
+            if (current == null) return candidate;
+            if (candidate == null) return current;
+            return candidate.compareTo(current) < 0 ? candidate : current;
+        }
     }
 }

@@ -18,6 +18,8 @@ import com.laexclusiva.model.SalePayment;
 import com.laexclusiva.model.SalesBySellerProductReportRow;
 import com.laexclusiva.model.Seller;
 import com.laexclusiva.model.StockRequest;
+import com.laexclusiva.repository.InMemoryProductRepository;
+import com.laexclusiva.repository.SellerRepository;
 import com.laexclusiva.service.CashWorkflow;
 import com.laexclusiva.service.SalesWorkflow;
 import java.math.BigDecimal;
@@ -79,6 +81,47 @@ class InMemoryCommercialReportQueryTest {
         assertEquals(date, receipts.get(0).effectiveDate());
         assertEquals(2, receipts.get(0).receiptCount());
         assertEquals(0, new BigDecimal("30.00").compareTo(receipts.get(0).amount()));
+    }
+
+    @Test
+    void groupsRenamedSellerByStableIdsAndUsesCurrentNames() {
+        LocalDate date = LocalDate.of(2026, 11, 29);
+        Seller beforeRename = new Seller("SELLER-RENAMED", "Nombre anterior", "3000000001", "Dirección");
+        Seller afterRename = new Seller("SELLER-RENAMED", "Nombre intermedio", "3000000001", "Dirección");
+        BeerProduct oldProductSnapshot = new BeerProduct("PRODUCT-STABLE", "Nombre histórico", 330, 24,
+                ContainerType.NON_RETURNABLE_CAN, null);
+        BeerProduct currentProduct = new BeerProduct("PRODUCT-STABLE", "Nombre vigente", 330, 24,
+                ContainerType.NON_RETURNABLE_CAN, null);
+        currentProduct.definePrice(SalePresentation.UNIT, BigDecimal.ONE);
+        currentProduct.definePrice(SalePresentation.HALF_BASKET, BigDecimal.ONE);
+        currentProduct.definePrice(SalePresentation.FULL_BASKET, BigDecimal.ONE);
+        InMemoryProductRepository productRepository = new InMemoryProductRepository();
+        productRepository.save(currentProduct);
+        SellerRepository sellerRepository = new SellerRepository();
+        sellerRepository.save(new Seller("SELLER-RENAMED", "Nombre vigente", "3000000001", "Dirección"));
+
+        Sale earlier = Sale.reconstitute("SALE-BEFORE-RENAME", date.atTime(9, 0), beforeRename, null,
+                List.of(SaleLine.reconstitute(oldProductSnapshot, SalePresentation.UNIT, 1,
+                        new BigDecimal("5.00"), 24)),
+                List.of(new SalePayment(new BigDecimal("5.00"), date.atTime(9, 0))));
+        Sale later = Sale.reconstitute("SALE-AFTER-RENAME", date.atTime(10, 0), afterRename, null,
+                List.of(SaleLine.reconstitute(currentProduct, SalePresentation.UNIT, 1,
+                        new BigDecimal("5.00"), 24)),
+                List.of(new SalePayment(new BigDecimal("5.00"), date.atTime(10, 0))));
+        CommercialReportQuery query = new InMemoryCommercialReportQuery(sales(List.of(earlier, later)),
+                cash(List.of()), sellerRepository, productRepository);
+
+        List<SalesBySellerProductReportRow> rows = query.salesBySellerAndProduct(
+                new CommercialSalesReportFilter(new CommercialReportPeriod(date, date), null, null));
+
+        assertEquals(1, rows.size());
+        assertEquals("SELLER-RENAMED", rows.get(0).sellerId());
+        assertEquals("Nombre vigente", rows.get(0).sellerName());
+        assertEquals("PRODUCT-STABLE", rows.get(0).productId());
+        assertEquals("Nombre vigente", rows.get(0).productName());
+        assertEquals(2, rows.get(0).saleCount());
+        assertEquals(2, rows.get(0).unitsSold());
+        assertEquals(0, new BigDecimal("10.00").compareTo(rows.get(0).invoicedTotal()));
     }
 
     private static SalesWorkflow sales(List<Sale> items) {

@@ -191,7 +191,8 @@ public final class ApplicationServices {
         generalDebtReference.set(generalDebt);
         CashWorkflow cash = new InMemoryCashWorkflow(sales, generalDebt);
         CommercialReportingService commercialReporting = new CommercialReportingService(
-                new InMemoryCommercialReportQuery(sales, cash), identity.authorization());
+                new InMemoryCommercialReportQuery(sales, cash, sellerRepository, productRepository),
+                identity.authorization());
         Services purchases = PurchasesModuleFactory.inMemory(products, inventoryRepository, movements,
                 identity.authorization(), identity.users());
         AdministrativeAuditService auditService = new AdministrativeAuditService(auditRepository, identity.authorization());
