@@ -11,8 +11,9 @@ import com.laexclusiva.model.SalePresentation;
 import com.laexclusiva.model.Seller;
 import com.laexclusiva.model.StockRequest;
 import com.laexclusiva.repository.SaleRepository;
+import com.laexclusiva.time.BusinessTime;
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,6 +42,7 @@ public class SaleService {
     private final InventoryService inventoryService;
     private final CustomerService customerService;
     private final SellerService sellerService;
+    private final Clock clock;
 
     /**
      * Crea el servicio con las dependencias necesarias para validar y registrar una venta.
@@ -55,8 +57,25 @@ public class SaleService {
     public SaleService(SaleRepository saleRepository, ProductService productService,
                        InventoryService inventoryService, CustomerService customerService,
                        SellerService sellerService) {
+        this(saleRepository, productService, inventoryService, customerService, sellerService,
+                BusinessTime.systemClock());
+    }
+
+    /** Variante con reloj inyectable para producir y probar fechas comerciales deterministas.
+     *
+     * @param saleRepository repositorio de ventas
+     * @param productService servicio de catálogo
+     * @param inventoryService servicio de inventario
+     * @param customerService servicio de clientes
+     * @param sellerService servicio de vendedores
+     * @param clock reloj cuyo instante se interpretará en {@code America/Bogota}
+     * @throws IllegalArgumentException si alguna dependencia es nula
+     */
+    public SaleService(SaleRepository saleRepository, ProductService productService,
+                       InventoryService inventoryService, CustomerService customerService,
+                       SellerService sellerService, Clock clock) {
         if (saleRepository == null || productService == null || inventoryService == null
-                || customerService == null || sellerService == null) {
+                || customerService == null || sellerService == null || clock == null) {
             throw new IllegalArgumentException("Las dependencias del servicio de ventas son obligatorias.");
         }
         this.saleRepository = saleRepository;
@@ -64,6 +83,7 @@ public class SaleService {
         this.inventoryService = inventoryService;
         this.customerService = customerService;
         this.sellerService = sellerService;
+        this.clock = clock;
     }
 
     /**
@@ -119,7 +139,7 @@ public class SaleService {
                     request.presentation(), request.quantity()));
         }
 
-        Sale sale = new Sale(LocalDateTime.now(), seller, customer, saleLines, initialPayment,
+        Sale sale = new Sale(BusinessTime.now(clock), seller, customer, saleLines, initialPayment,
                 AuthorizationService.operationUserId(), paymentMethod);
         if (saleRepository.findById(sale.getId()).isPresent()) {
             throw new IllegalStateException("Ya existe una venta con el ID " + sale.getId() + ".");
@@ -201,7 +221,7 @@ public class SaleService {
         CustomerService.SaleDebtSnapshot customerSnapshot =
                 customerService.snapshotSaleDebtState(customerId);
         Sale updated = before.copy();
-        updated.registerPayment(new SalePayment(amount, LocalDateTime.now(),
+        updated.registerPayment(new SalePayment(amount, BusinessTime.now(clock),
                 AuthorizationService.operationUserId(), paymentMethod));
         boolean saleUpdateAttempted = false;
         boolean customerPaymentAttempted = false;

@@ -2,7 +2,7 @@
 # No ejecutado durante preparación. Requiere autorización para las escrituras de las pruebas.
 set -euo pipefail
 case "${LAB_SOURCE_BRANCH:-}:${IDENTITY_LAB_AUTHORIZED:-}" in
-  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial|feature/jesus-general-obligations:pr37-obligations) ;;
+  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial|feature/commercial-reports:pr33-reports|feature/jesus-general-obligations:pr37-obligations) ;;
   *) echo "Rama sin autorización para el laboratorio" >&2; exit 2 ;;
 esac
 if [[ "${LAB_SCENARIO:-identity}" == commercial &&
@@ -40,12 +40,13 @@ case "${LAB_SCENARIO:-identity}" in
     ;;
   application)
     mvn -o \
-      '-Dtest=IdentityApplicationPostgresIntegrationTest,PurchaseWorkflowPostgresIntegrationTest,UserRepositoryJdbcPostgresIntegrationTest,UserSecurityVersionPostgresIntegrationTest,AccountInstancePostgresIntegrationTest,ActiveSellerConcurrencyPostgresIntegrationTest,CustomerDebtQueryJdbcPostgresIntegrationTest,CustomerSellerJdbcPostgresIntegrationTest,CustomerCollectionPostgresIntegrationTest,FinancialOperationsPostgresIntegrationTest,GeneralObligationsPostgresIntegrationTest,InventoryRepositoryJdbcPostgresIntegrationTest,JdbcSalesWorkflowPostgresIntegrationTest,ProductRepositoryJdbcPostgresIntegrationTest,SaleRepositoryJdbcPostgresIntegrationTest,SaleRequestIdentityPostgresIntegrationTest,StockMovementRepositoryJdbcPostgresIntegrationTest,CustomerCrudPostgresIntegrationTest,CustomerDuplicatePostgresIntegrationTest' \
+      '-Dtest=IdentityApplicationPostgresIntegrationTest,PurchaseWorkflowPostgresIntegrationTest,UserRepositoryJdbcPostgresIntegrationTest,UserSecurityVersionPostgresIntegrationTest,AccountInstancePostgresIntegrationTest,ActiveSellerConcurrencyPostgresIntegrationTest,CustomerDebtQueryJdbcPostgresIntegrationTest,CustomerSellerJdbcPostgresIntegrationTest,CustomerCollectionPostgresIntegrationTest,FinancialOperationsPostgresIntegrationTest,GeneralObligationsPostgresIntegrationTest,InventoryRepositoryJdbcPostgresIntegrationTest,JdbcSalesWorkflowPostgresIntegrationTest,ProductRepositoryJdbcPostgresIntegrationTest,SaleRepositoryJdbcPostgresIntegrationTest,SaleRequestIdentityPostgresIntegrationTest,StockMovementRepositoryJdbcPostgresIntegrationTest,CustomerCrudPostgresIntegrationTest,CustomerDuplicatePostgresIntegrationTest,CommercialReportQueryJdbcPostgresIntegrationTest' \
       -Dlaexclusiva.test.postgres.applicationServices=true \
       -Dlaexclusiva.test.postgres.users=true \
       -Dlaexclusiva.test.postgres.userSecurityVersion=true \
       -Dlaexclusiva.test.postgres.accountInstance=true \
       -Dlaexclusiva.test.postgres.collections=true \
+      -Dlaexclusiva.test.postgres.commercialReports=true \
       test
     ;;
   incomplete)

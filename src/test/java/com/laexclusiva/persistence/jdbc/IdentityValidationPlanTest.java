@@ -153,7 +153,7 @@ class IdentityValidationPlanTest {
     }
 
     @Test
-    void commercialPostgresLabAuthorizationIsScopedToPr31AndRunsV114Scenario() throws Exception {
+    void commercialPostgresLabAuthorizationIsScopedToItsPullRequestAndRunsV114Scenario() throws Exception {
         String lab = asset("actions-lab.py");
         String runner = asset("run-java.sh");
         String workflow = Files.readString(Path.of(".github/workflows/identity-postgres.yml"));
@@ -161,11 +161,16 @@ class IdentityValidationPlanTest {
                 "La preparación del laboratorio debe incluir el workflow inspeccionado por esta prueba.");
         assertTrue(lab.contains("\"feature/commercial-transformation\": \"pr31-commercial\""));
         assertTrue(lab.contains("payload[\"number\"] != 31"));
+        assertTrue(lab.contains("\"feature/commercial-reports\": \"pr33-reports\""));
+        assertTrue(lab.contains("payload[\"number\"] != 33"));
         assertTrue(lab.contains("expected_authorization in (\"pr30-deployment\", \"pr31-commercial\", \"pr37-obligations\")"));
         assertTrue(runner.contains("feature/commercial-transformation:pr31-commercial"));
+        assertTrue(runner.contains("feature/commercial-reports:pr33-reports"));
         assertTrue(runner.contains("== commercial &&"));
         assertTrue(workflow.contains("github.event.pull_request.number == 31"));
+        assertTrue(workflow.contains("github.event.pull_request.number == 33"));
         assertTrue(workflow.contains("refs/heads/feature/commercial-transformation"));
+        assertTrue(workflow.contains("refs/heads/feature/commercial-reports"));
     }
 
     @Test
