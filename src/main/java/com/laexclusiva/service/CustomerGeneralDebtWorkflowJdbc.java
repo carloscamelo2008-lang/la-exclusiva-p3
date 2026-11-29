@@ -103,14 +103,15 @@ public final class CustomerGeneralDebtWorkflowJdbc implements CustomerGeneralDeb
             CustomerDebtBreakdown current = breakdown(lockedCustomer);
             requireConsistent(current);
             if (type == GeneralDebtMovementType.PAYMENT
-                    && normalizedAmount.compareTo(current.generalDebt()) > 0) {
+                    && normalizedAmount.compareTo(historicalPending(id, current)) > 0) {
                 throw new IllegalArgumentException(
-                        "El abono no puede superar la deuda general disponible del cliente.");
+                        "El abono no puede superar la deuda general histórica disponible del cliente.");
             }
 
             GeneralDebtMovement proposed = new GeneralDebtMovement(0, id, type, normalizedAmount,
                     LocalDateTime.now(clock), normalizedCategory, normalizedDescription, key,
-                    type == GeneralDebtMovementType.PAYMENT ? AuthorizationService.operationUserId() : null);
+                    type == GeneralDebtMovementType.PAYMENT ? AuthorizationService.operationUserId() : null,
+                    paymentMethod);
             CustomerGeneralDebtMovementRepository.SaveResult saved = movements.saveOnce(proposed, fingerprint);
             if (!saved.inserted()) return saved.movement();
 
@@ -118,13 +119,13 @@ public final class CustomerGeneralDebtWorkflowJdbc implements CustomerGeneralDeb
                 balances.increaseBalance(id, normalizedAmount);
             } else {
                 balances.decreaseBalance(id, normalizedAmount);
-                recordCashReceipt(saved.movement(), paymentMethod);
+                recordCashReceipt(cash, saved.movement(), paymentMethod);
             }
             return saved.movement();
         });
     }
 
-    private void recordCashReceipt(GeneralDebtMovement movement, PaymentMethod paymentMethod) {
+    static void recordCashReceipt(CashMovementRepository cash, GeneralDebtMovement movement, PaymentMethod paymentMethod) {
         String key = "GENERAL-DEBT-PAYMENT:" + movement.idempotencyKey();
         CashMovement entry = new CashMovement(0, CashDirection.INCOME, CashCategory.GENERAL_DEBT_PAYMENT,
                 movement.amount(), movement.occurredAt(), movement.description(), key,
@@ -132,6 +133,18 @@ public final class CustomerGeneralDebtWorkflowJdbc implements CustomerGeneralDeb
         if (!cash.saveOnce(entry, CashWorkflowJdbc.cashFingerprint(entry)).inserted()) {
             throw new IllegalStateException("El pago general ya tiene un movimiento de caja; revise la integridad.");
         }
+    }
+
+    BigDecimal historicalPending(String customerId, CustomerDebtBreakdown breakdown) {
+        return historicalPending(breakdown, movements.individualPending(customerId));
+    }
+
+    static BigDecimal historicalPending(CustomerDebtBreakdown breakdown, BigDecimal individualPending) {
+        BigDecimal historical = breakdown.generalDebt().subtract(individualPending);
+        if (historical.signum() < 0) {
+            throw new IllegalStateException("El saldo general es inferior a las obligaciones individuales.");
+        }
+        return historical;
     }
 
     @Override
@@ -173,14 +186,14 @@ public final class CustomerGeneralDebtWorkflowJdbc implements CustomerGeneralDeb
         }
     }
 
-    private static String requireCustomerId(String id) {
+    static String requireCustomerId(String id) {
         if (id == null || id.isBlank() || id.length() > 64) {
             throw new IllegalArgumentException("El ID del cliente debe tener entre 1 y 64 caracteres.");
         }
         return id;
     }
 
-    private static BigDecimal requireMoney(BigDecimal amount) {
+    static BigDecimal requireMoney(BigDecimal amount) {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalArgumentException("El importe debe ser mayor que cero.");
         }
@@ -193,7 +206,7 @@ public final class CustomerGeneralDebtWorkflowJdbc implements CustomerGeneralDeb
         }
     }
 
-    private static String requireText(String value, String message, int maximumLength) {
+    static String requireText(String value, String message, int maximumLength) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException(message);
         String normalized = value.trim();
         if (normalized.length() > maximumLength) {
@@ -202,7 +215,7 @@ public final class CustomerGeneralDebtWorkflowJdbc implements CustomerGeneralDeb
         return normalized;
     }
 
-    private static void requireKey(String key) {
+    static void requireKey(String key) {
         if (key == null || key.isBlank() || key.length() > 64) {
             throw new IllegalArgumentException("La clave idempotente debe tener entre 1 y 64 caracteres.");
         }

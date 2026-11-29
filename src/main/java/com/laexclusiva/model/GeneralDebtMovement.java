@@ -7,7 +7,14 @@ import java.time.LocalDateTime;
 public record GeneralDebtMovement(long id, String customerId, GeneralDebtMovementType type,
                                   BigDecimal amount, LocalDateTime occurredAt, String category,
                                   String description, String idempotencyKey, Long receivedByUserId,
-                                  PaymentMethod paymentMethod) {
+                                  PaymentMethod paymentMethod, Long obligationId) {
+    public GeneralDebtMovement(long id, String customerId, GeneralDebtMovementType type,
+                               BigDecimal amount, LocalDateTime occurredAt, String category,
+                               String description, String idempotencyKey, Long receivedByUserId,
+                               PaymentMethod paymentMethod) {
+        this(id, customerId, type, amount, occurredAt, category, description, idempotencyKey,
+                receivedByUserId, paymentMethod, null);
+    }
     public GeneralDebtMovement(long id, String customerId, GeneralDebtMovementType type,
                                BigDecimal amount, LocalDateTime occurredAt, String category,
                                String description, String idempotencyKey, Long receivedByUserId) {
