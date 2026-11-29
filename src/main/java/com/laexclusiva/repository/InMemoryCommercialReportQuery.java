@@ -70,8 +70,7 @@ public final class InMemoryCommercialReportQuery implements CommercialReportQuer
         Map<LocalDate, Totals> totals = new TreeMap<>();
         for (CashMovement movement : cash.listMovements(period.fromInclusive(), period.throughInclusive(), null)) {
             if (movement.direction() != CashDirection.INCOME
-                    || (movement.category() != CashCategory.SALE_INITIAL_PAYMENT
-                    && movement.category() != CashCategory.SALE_INSTALLMENT)) continue;
+                    || !isSaleReceipt(movement)) continue;
             LocalDate date = movement.occurredAt().toLocalDate();
             Totals value = totals.computeIfAbsent(date, ignored -> new Totals());
             value.receiptCount++;
@@ -81,6 +80,13 @@ public final class InMemoryCommercialReportQuery implements CommercialReportQuer
                 .map(entry -> new DailySalesReceiptsReportRow(entry.getKey(), entry.getValue().receiptCount,
                         entry.getValue().invoiced))
                 .toList();
+    }
+
+    private static boolean isSaleReceipt(CashMovement movement) {
+        return (movement.category() == CashCategory.SALE_INITIAL_PAYMENT
+                && "SALE_INITIAL".equals(movement.sourceType()))
+                || (movement.category() == CashCategory.SALE_INSTALLMENT
+                && "SALE_INSTALLMENT".equals(movement.sourceType()));
     }
 
     private record Key(String sellerId, String sellerName, String productId, String productName) { }

@@ -57,6 +57,30 @@ class InMemoryCommercialReportQueryTest {
         assertEquals(0, new BigDecimal("30.00").compareTo(receipts.get(0).amount()));
     }
 
+    @Test
+    void receiptReportRequiresCategoryAndMatchingSaleSource() {
+        LocalDate date = LocalDate.of(2026, 11, 29);
+        CashMovement initial = movement(CashCategory.SALE_INITIAL_PAYMENT, "20.00", date.atTime(10, 0),
+                "initial", "SALE_INITIAL");
+        CashMovement installment = movement(CashCategory.SALE_INSTALLMENT, "10.00", date.atTime(11, 0),
+                "installment", "SALE_INSTALLMENT");
+        CashMovement initialWithManualSource = movement(CashCategory.SALE_INITIAL_PAYMENT, "70.00",
+                date.atTime(12, 0), "initial-manual", "MANUAL");
+        CashMovement installmentWithInitialSource = movement(CashCategory.SALE_INSTALLMENT, "90.00",
+                date.atTime(13, 0), "installment-initial", "SALE_INITIAL");
+
+        CommercialReportQuery query = new InMemoryCommercialReportQuery(sales(List.of()),
+                cash(List.of(initial, installment, initialWithManualSource, installmentWithInitialSource)));
+
+        List<DailySalesReceiptsReportRow> receipts = query.salesReceiptsByEffectiveDate(
+                new CommercialReportPeriod(date, date));
+
+        assertEquals(1, receipts.size());
+        assertEquals(date, receipts.get(0).effectiveDate());
+        assertEquals(2, receipts.get(0).receiptCount());
+        assertEquals(0, new BigDecimal("30.00").compareTo(receipts.get(0).amount()));
+    }
+
     private static SalesWorkflow sales(List<Sale> items) {
         return new SalesWorkflow() {
             @Override public com.laexclusiva.model.Sale registerSale(List<StockRequest> lines, String sellerId,
@@ -90,7 +114,18 @@ class InMemoryCommercialReportQueryTest {
     }
 
     private static CashMovement movement(CashCategory category, String amount, LocalDateTime at, String id) {
+        String sourceType = switch (category) {
+            case SALE_INITIAL_PAYMENT -> "SALE_INITIAL";
+            case SALE_INSTALLMENT -> "SALE_INSTALLMENT";
+            case GENERAL_DEBT_PAYMENT -> "GENERAL_DEBT_PAYMENT";
+            default -> "MANUAL";
+        };
+        return movement(category, amount, at, id, sourceType);
+    }
+
+    private static CashMovement movement(CashCategory category, String amount, LocalDateTime at, String id,
+                                         String sourceType) {
         return new CashMovement(0, CashDirection.INCOME, category, new BigDecimal(amount), at,
-                "Fixture", id, category.name(), id);
+                "Fixture", id, sourceType, id);
     }
 }
