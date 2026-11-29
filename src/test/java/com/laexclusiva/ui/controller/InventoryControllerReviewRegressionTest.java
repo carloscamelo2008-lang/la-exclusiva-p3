@@ -2,6 +2,8 @@ package com.laexclusiva.ui.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.laexclusiva.model.BeerProduct;
@@ -21,6 +23,7 @@ import com.laexclusiva.service.ProductService;
 import com.laexclusiva.service.ProductImageStore;
 import com.laexclusiva.testutil.IdentityTestFixture;
 import java.awt.image.BufferedImage;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -193,6 +196,15 @@ class InventoryControllerReviewRegressionTest {
             ImageView image = (ImageView) loader.getNamespace().get("productImagePreview");
             assertTrue(image.getImage() != null);
 
+            Files.writeString(temporaryDirectory.resolve("catalog").resolve(persisted.getImageFilename()),
+                    "fotografía alterada");
+            @SuppressWarnings("unchecked")
+            TableView<Object> inventoryTable = (TableView<Object>) loader.getNamespace().get("inventoryTable");
+            inventoryTable.getSelectionModel().clearSelection();
+            inventoryTable.getSelectionModel().select(0);
+            assertNull(image.getImage());
+            assertTrue(((Label) loader.getNamespace().get("productImageStatus")).getText().contains("alterada"));
+
             @SuppressWarnings("unchecked")
             ComboBox<ContainerType> type = (ComboBox<ContainerType>) loader.getNamespace().get("containerTypeCombo");
             type.setValue(ContainerType.RETURNABLE_SHARED);
@@ -210,6 +222,31 @@ class InventoryControllerReviewRegressionTest {
 
             assertEquals("grupo-retornable-nuevo", fixture.products.findById("GROUP-CREATION").getContainerGroup());
             assertTrue(groups.getItems().contains("grupo-retornable-nuevo"));
+            return null;
+        });
+    }
+
+    @Test
+    void workerCannotUsePhotoActionAndBackendStillRejectsDirectInvocation() throws Exception {
+        onFxThread(() -> {
+            Fixture fixture = new Fixture();
+            FXMLLoader loader = loadInventoryView();
+            InventoryController controller = loader.getController();
+            ProductImageStore store = new ProductImageStore(temporaryDirectory.resolve("worker-catalog"));
+            controller.setProductImageStore(store);
+            controller.configure(fixture.products, fixture.inventory,
+                    IDENTITY.issue(UserRole.WORKER).session());
+
+            Button choosePhoto = (Button) loader.getNamespace().get("chooseProductImageButton");
+            assertTrue(choosePhoto.isDisabled(), "Un trabajador sin MANAGE_PRODUCTS no puede activar el control.");
+            Path source = temporaryDirectory.resolve("worker-photo.png");
+            try {
+                ImageIO.write(new BufferedImage(18, 12, BufferedImage.TYPE_INT_RGB), "png", source.toFile());
+                assertThrows(SecurityException.class, () -> controller.importProductImage(fixture.catalogProduct, source));
+            } catch (Exception failure) {
+                throw new AssertionError(failure);
+            }
+            assertFalse(Files.exists(store.directory()), "El rechazo debe ocurrir antes de importar bytes.");
             return null;
         });
     }
@@ -233,6 +270,17 @@ class InventoryControllerReviewRegressionTest {
                 selection.setValue(product);
                 assertEquals("Cola de prueba", ((Label) loader.getNamespace().get("productImageStatus")).getText());
                 assertTrue(((ImageView) loader.getNamespace().get("productImagePreview")).getImage() != null);
+
+                BufferedImage altered = new BufferedImage(18, 14, BufferedImage.TYPE_INT_RGB);
+                altered.setRGB(0, 0, 0x0000ff);
+                Path alteredPath = temporaryDirectory.resolve("altered-cola.png");
+                ImageIO.write(altered, "png", alteredPath.toFile());
+                java.nio.file.Files.write(store.directory().resolve(product.getImageFilename()),
+                        java.nio.file.Files.readAllBytes(alteredPath));
+                selection.setValue(null);
+                selection.setValue(product);
+                assertTrue(((ImageView) loader.getNamespace().get("productImagePreview")).getImage() == null);
+                assertTrue(((Label) loader.getNamespace().get("productImageStatus")).getText().contains("alterada"));
 
                 product.setImageFilename(null);
                 selection.setValue(null);

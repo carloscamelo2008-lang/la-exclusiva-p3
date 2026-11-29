@@ -2,7 +2,9 @@ package com.laexclusiva.service;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -45,7 +47,8 @@ public final class ProductImageStore {
     }
 
     /**
-     * Valida y copia una fotografía al almacén; el nombre derivado del hash no expone la ruta de origen.
+     * Valida la fotografía y publica su contenido mediante un archivo temporal en la carpeta del almacén.
+     * El nombre derivado del hash no expone la ruta de origen y el destino visible se publica completo.
      *
      * @param source archivo seleccionado por una persona administradora
      * @return nombre relativo estable para guardarlo junto al producto
@@ -57,7 +60,7 @@ public final class ProductImageStore {
         }
         long size = Files.size(source);
         if (size <= 0 || size > MAX_BYTES) throw new IOException("La imagen debe pesar entre 1 byte y 5 MB.");
-        byte[] bytes = Files.readAllBytes(source);
+        byte[] bytes = readBounded(source);
         if (bytes.length != size || bytes.length > MAX_BYTES) {
             throw new IOException("El archivo cambió durante la lectura o supera 5 MB.");
         }
@@ -65,21 +68,72 @@ public final class ProductImageStore {
         String filename = sha256(bytes) + "." + extension;
         prepareDirectory();
         Path destination = resolvePath(filename);
+        Path staged = Files.createTempFile(directory, ".product-image-", ".tmp");
         try {
-            Files.write(destination, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-        } catch (java.nio.file.FileAlreadyExistsException duplicateContent) {
-            if (Files.isSymbolicLink(destination) || !java.util.Arrays.equals(Files.readAllBytes(destination), bytes)) {
-                throw new IOException("La referencia de imagen existente no coincide con su contenido.");
+            Files.write(staged, bytes, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+            try {
+                // Un enlace duro publica de forma atómica el archivo completo y falla si el destino existe.
+                Files.createLink(destination, staged);
+            } catch (java.nio.file.FileAlreadyExistsException duplicateContent) {
+                verifyExisting(destination, bytes);
+            } catch (UnsupportedOperationException | IOException linkUnavailable) {
+                try {
+                    // Fallback en la misma carpeta; conserva el contrato de no reemplazar destinos.
+                    Files.move(staged, destination);
+                } catch (java.nio.file.FileAlreadyExistsException duplicateContent) {
+                    verifyExisting(destination, bytes);
+                } catch (IOException moveFailure) {
+                    moveFailure.addSuppressed(linkUnavailable);
+                    throw moveFailure;
+                }
             }
+        } finally {
+            Files.deleteIfExists(staged);
         }
         return filename;
     }
 
-    /** Resuelve solo nombres SHA-256 admitidos; una imagen faltante queda como opcional y no bloquea ventas. */
+    /**
+     * Resuelve una referencia solo si el archivo almacenado conserva tamaño, formato y hash válidos.
+     * Una imagen ausente o alterada se considera opcional y no bloquea las operaciones comerciales.
+     *
+     * @param filename nombre de archivo con hash SHA-256
+     * @return la ruta solo cuando el archivo existe y su contenido pasa las validaciones
+     */
     public Optional<Path> resolve(String filename) {
         if (filename == null) return Optional.empty();
         Path path = resolvePath(filename);
-        return Files.isRegularFile(path) && !Files.isSymbolicLink(path) ? Optional.of(path) : Optional.empty();
+        return readImage(filename).isPresent() ? Optional.of(path) : Optional.empty();
+    }
+
+    /**
+     * Lee una fotografía solo después de comprobar tamaño, formato decodificable y SHA-256.
+     * El arreglo devuelto contiene exactamente los bytes que se validaron, evitando una segunda lectura
+     * susceptible a cambios entre la verificación y la visualización.
+     *
+     * @param filename nombre hash persistido por el producto
+     * @return los bytes verificados o vacío si el archivo falta, está alterado o no es seguro
+     */
+    public Optional<byte[]> readImage(String filename) {
+        if (filename == null) return Optional.empty();
+        final Path path;
+        try {
+            path = resolvePath(filename);
+            if (Files.isSymbolicLink(path) || !Files.isRegularFile(path)) return Optional.empty();
+            long size = Files.size(path);
+            if (size <= 0 || size > MAX_BYTES) return Optional.empty();
+            byte[] bytes = readBounded(path);
+            if (bytes.length != size || bytes.length == 0 || bytes.length > MAX_BYTES) return Optional.empty();
+            String extension = validateImage(bytes);
+            String expectedExtension = filename.endsWith(".png") ? "png" : "jpg";
+            String expectedHash = filename.substring(0, filename.lastIndexOf('.'));
+            if (!extension.equals(expectedExtension) || !sha256(bytes).equals(expectedHash)) {
+                return Optional.empty();
+            }
+            return Optional.of(bytes);
+        } catch (IOException | IllegalArgumentException | SecurityException invalidOrUnavailable) {
+            return Optional.empty();
+        }
     }
 
     /** Devuelve la carpeta configurada para respaldos locales. */
@@ -91,6 +145,27 @@ public final class ProductImageStore {
         Files.createDirectories(directory);
         if (Files.isSymbolicLink(directory) || !Files.isDirectory(directory)) {
             throw new IOException("La carpeta de fotografías no es válida.");
+        }
+    }
+
+    private static byte[] readBounded(Path path) throws IOException {
+        try (InputStream input = Files.newInputStream(path);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                if (output.size() + count > MAX_BYTES) return new byte[0];
+                output.write(buffer, 0, count);
+            }
+            return output.toByteArray();
+        }
+    }
+
+    private static void verifyExisting(Path destination, byte[] expected) throws IOException {
+        if (Files.isSymbolicLink(destination) || !Files.isRegularFile(destination)
+                || Files.size(destination) != expected.length
+                || !java.util.Arrays.equals(Files.readAllBytes(destination), expected)) {
+            throw new IOException("La referencia de imagen existente no coincide con su contenido.");
         }
     }
 

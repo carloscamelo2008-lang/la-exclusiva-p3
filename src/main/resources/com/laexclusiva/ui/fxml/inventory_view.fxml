@@ -30,7 +30,7 @@
         <ImageView fx:id="productImagePreview" fitWidth="180" fitHeight="120" preserveRatio="true" />
         <VBox spacing="6">
             <Label fx:id="productImageStatus" text="Sin fotografía" />
-            <Button fx:id="chooseProductImageButton" text="Actualizar fotografía del producto"
+            <Button fx:id="chooseProductImageButton" disable="true" text="Actualizar fotografía del producto"
                     onAction="#handleChooseProductImage" />
         </VBox>
     </HBox>

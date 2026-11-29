@@ -13,7 +13,6 @@ import com.laexclusiva.service.ProductService;
 import com.laexclusiva.service.ProductImageStore;
 import java.io.IOException;
 import java.io.ByteArrayInputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -24,6 +23,7 @@ import javafx.scene.image.ImageView;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
@@ -64,6 +64,7 @@ public class InventoryController {
     @FXML private Label messageLabel;
     @FXML private ImageView productImagePreview;
     @FXML private Label productImageStatus;
+    @FXML private Button chooseProductImageButton;
 
     private ProductService products;
     private InventoryService inventory;
@@ -141,6 +142,7 @@ public class InventoryController {
                 products::listAll));
         boolean canManageEntries = authorizationService.hasPermission(session, Permission.MANAGE_INVENTORY_ENTRIES);
         boolean canManageProducts = authorizationService.hasPermission(session, Permission.MANAGE_PRODUCTS);
+        chooseProductImageButton.setDisable(!canManageProducts);
         stockEntryPane.setVisible(canManageEntries);
         stockEntryPane.setManaged(canManageEntries);
         productRegistrationPane.setVisible(canManageProducts);
@@ -338,28 +340,27 @@ public class InventoryController {
             productImageStatus.setText("Sin fotografía");
             return;
         }
-        var path = productImageStore.resolve(product.getImageFilename());
-        if (path.isEmpty()) {
-            productImagePreview.setImage(null);
-            productImageStatus.setText("Fotografía no disponible en este equipo");
+        var bytes = productImageStore.readImage(product.getImageFilename());
+        if (bytes.isEmpty()) {
+            showUnavailableProductImage();
             return;
         }
         try {
-            Image image;
-            try (ByteArrayInputStream bytes = new ByteArrayInputStream(Files.readAllBytes(path.get()))) {
-                image = new Image(bytes, 240, 160, true, true);
-            }
+            Image image = new Image(new ByteArrayInputStream(bytes.get()), 240, 160, true, true);
             if (image.isError()) {
-                productImagePreview.setImage(null);
-                productImageStatus.setText("Fotografía no disponible");
+                showUnavailableProductImage();
                 return;
             }
             productImagePreview.setImage(image);
             productImageStatus.setText(product.getName());
-        } catch (IOException failure) {
-            productImagePreview.setImage(null);
-            productImageStatus.setText("Fotografía no disponible");
+        } catch (RuntimeException failure) {
+            showUnavailableProductImage();
         }
+    }
+
+    private void showUnavailableProductImage() {
+        productImagePreview.setImage(null);
+        productImageStatus.setText("Fotografía no disponible o alterada");
     }
 
     private static int parseNonNegative(String value, String field) {

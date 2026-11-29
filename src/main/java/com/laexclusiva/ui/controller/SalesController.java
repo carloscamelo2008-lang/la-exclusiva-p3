@@ -20,9 +20,7 @@ import com.laexclusiva.service.SaleRequestFingerprint;
 import com.laexclusiva.service.SellerService;
 import com.laexclusiva.service.ProductImageStore;
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.text.NumberFormat;
 import java.util.List;
 import java.util.Locale;
@@ -118,28 +116,27 @@ public class SalesController {
             productImageStatus.setText("Sin fotografía");
             return;
         }
-        var path = productImageStore.resolve(product.getImageFilename());
-        if (path.isEmpty()) {
-            productImagePreview.setImage(null);
-            productImageStatus.setText("Fotografía no disponible en este equipo");
+        var bytes = productImageStore.readImage(product.getImageFilename());
+        if (bytes.isEmpty()) {
+            showUnavailableProductImage();
             return;
         }
         try {
-            Image image;
-            try (ByteArrayInputStream bytes = new ByteArrayInputStream(Files.readAllBytes(path.get()))) {
-                image = new Image(bytes, 140, 110, true, true);
-            }
+            Image image = new Image(new ByteArrayInputStream(bytes.get()), 140, 110, true, true);
             if (image.isError()) {
-                productImagePreview.setImage(null);
-                productImageStatus.setText("Fotografía no disponible");
+                showUnavailableProductImage();
                 return;
             }
             productImagePreview.setImage(image);
             productImageStatus.setText(product.getName());
-        } catch (IOException failure) {
-            productImagePreview.setImage(null);
-            productImageStatus.setText("Fotografía no disponible");
+        } catch (RuntimeException failure) {
+            showUnavailableProductImage();
         }
+    }
+
+    private void showUnavailableProductImage() {
+        productImagePreview.setImage(null);
+        productImageStatus.setText("Fotografía no disponible o alterada");
     }
 
     /** Sustituye el almacén local por uno aislado en pruebas JavaFX. */
