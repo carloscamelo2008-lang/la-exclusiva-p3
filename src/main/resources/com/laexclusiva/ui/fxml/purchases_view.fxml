@@ -38,8 +38,8 @@
   <VBox fx:id="orderEditor" spacing="10" minWidth="0" styleClass="purchase-editor">
    <ComboBox fx:id="productCombo" promptText="Producto · volumen · capacidad" accessibleText="Producto a pedir" maxWidth="Infinity"/>
    <FlowPane hgap="8" vgap="8">
-    <VBox spacing="3"><Label text="Canastas completas"/><TextField fx:id="orderBaskets" promptText="Cantidad de canastas" accessibleText="Canastas pedidas" prefWidth="165"/></VBox>
-    <VBox spacing="3"><Label text="Unidades sueltas"/><TextField fx:id="orderLoose" promptText="Cantidad de unidades" accessibleText="Unidades sueltas pedidas" prefWidth="165"/></VBox>
+    <VBox spacing="3"><Label text="Canastas completas" labelFor="${orderBaskets}"/><TextField fx:id="orderBaskets" promptText="Canastas" accessibleText="Canastas pedidas" prefWidth="200" minWidth="190"/></VBox>
+    <VBox spacing="3"><Label text="Unidades sueltas" labelFor="${orderLoose}"/><TextField fx:id="orderLoose" promptText="Unidades" accessibleText="Unidades sueltas pedidas" prefWidth="200" minWidth="190"/></VBox>
    </FlowPane>
    <Label fx:id="equivalenceLabel" wrapText="true" styleClass="purchase-help"/>
    <FlowPane hgap="8" vgap="8"><Button fx:id="addOrderLineButton" text="Agregar producto" onAction="#handleAddOrderLine"/>
@@ -63,8 +63,8 @@
    <Label text="Cantidades que recibe ahora" styleClass="purchase-heading"/>
    <Label text="Seleccione la línea del pedido. Se utiliza su capacidad histórica, aunque el catálogo haya cambiado." wrapText="true" styleClass="purchase-help"/>
    <FlowPane hgap="8" vgap="8">
-    <VBox spacing="3"><Label text="Canastas recibidas"/><TextField fx:id="receiptBaskets" promptText="Cantidad de canastas" accessibleText="Canastas recibidas" prefWidth="165"/></VBox>
-    <VBox spacing="3"><Label text="Unidades sueltas"/><TextField fx:id="receiptLoose" promptText="Cantidad de unidades" accessibleText="Unidades sueltas recibidas" prefWidth="165"/></VBox>
+    <VBox spacing="3"><Label text="Canastas recibidas" labelFor="${receiptBaskets}"/><TextField fx:id="receiptBaskets" promptText="Canastas" accessibleText="Canastas recibidas" prefWidth="200" minWidth="190"/></VBox>
+    <VBox spacing="3"><Label text="Unidades sueltas" labelFor="${receiptLoose}"/><TextField fx:id="receiptLoose" promptText="Unidades" accessibleText="Unidades sueltas recibidas" prefWidth="200" minWidth="190"/></VBox>
    </FlowPane>
    <FlowPane hgap="8" vgap="8"><Button fx:id="addReceiptLineButton" text="Añadir línea seleccionada" onAction="#handleAddReceiptLine"/>
     <Button text="Quitar línea seleccionada" onAction="#handleRemoveReceiptLine"/></FlowPane>
