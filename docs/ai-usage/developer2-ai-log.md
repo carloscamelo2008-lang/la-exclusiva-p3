@@ -900,3 +900,47 @@ los resultados; no se usan por sí solos para atribuir uso de IA.
 * **Qué se acepta, modifica o descarta y por qué:** Acepté cerrar en dos commits: implementación y pruebas por un lado, únicamente esta bitácora por otro. Excluí capturadores, fotos temporales, credenciales, evidencias y scripts locales. No abrí un PR ni integré cambios de develop durante el cierre; las interacciones anteriores se conservan intactas.
 * **Verificación realizada:** La versión definitiva pasó 48 pruebas dirigidas y mvn -o clean verify con Temurin 17.0.21+9: 964 casos, 893 aprobados, 71 integraciones PostgreSQL omitidas, cero fallos y errores, BUILD SUCCESS. Las 48 dirigidas están incluidas en las 893 aprobadas, no se suman aparte; el log definitivo incluye los últimos asserts de importes exactos. Comprobé git diff --check y el archivo nuevo. Antes del cierre ejecuté git fetch origin: develop, origin/develop y la base local seguían en a9f9ff3; confirmé los seis archivos y su coincidencia exacta con el diff revisado, por lo que no repetí pruebas. No ejecuté SQL ni migraciones.
 * **Commit o Pull Request relacionado:** Cierre autorizado con feat(javafx): simplify sales form and show authenticated responsibility y docs(ai): record sales interface implementation and validation; publicación de feature/ui-workers-sales sin crear todavía el PR.
+
+### Interacción 62 – Auditoría de Cartera y contratos pendientes
+
+* **Fecha:** 29/11/2026.
+* **Herramienta:** Asistente de inteligencia artificial.
+* **Fase, tarea y rama:** Analicé Cartera, fiados, deudas generales y abonos antes de implementar la primera etapa de feature/ui-individual-debts.
+* **Objetivo de la consulta:** Quise separar las mejoras visuales disponibles de las que requieren los nuevos contratos de obligaciones generales de Jesús.
+* **Resumen de la respuesta recibida:** Revisé los controladores, vistas y contratos de consulta y escritura. Distinguí las ventas fiadas, que ya tienen identificador, productos y pagos, de la deuda general agregada por cliente y su historial de movimientos. Identifiqué que no puedo asociar desde JavaFX un abono general a un cargo concreto sin un contrato que represente esa obligación.
+* **Qué se acepta, modifica o descarta y por qué:** Acepté mejorar la selección, los saldos y el detalle existente sin simular obligaciones individuales. Conservé los permisos de administrador y trabajador, sin añadir restricciones por vendedor. Dejé a Jesús los contratos de identificación de obligaciones generales y vinculación de sus abonos.
+* **Verificación realizada:** Contrasté SalesWorkflow.registerPayment, CustomerGeneralDebtWorkflow.findBalance, listMovements y registerPayment, y la consulta de deuda de ventas. Verifiqué después la fusión del PR #35 y creé la rama desde develop actualizado en 45b1861220245abeaf848b1541a26b28cebdf1d3. Conservé las ramas anteriores, los worktrees y el script local; no ejecuté SQL ni migraciones.
+* **Commit o Pull Request relacionado:** Primera etapa de feature/ui-individual-debts, basada en el merge del PR #35; obligaciones generales individuales pendientes de Jesús.
+
+### Interacción 63 – Interfaz de Cartera, saldos y pagos existentes
+
+* **Fecha:** 29/11/2026.
+* **Herramienta:** Asistente de inteligencia artificial.
+* **Fase, tarea y rama:** Implementé la presentación de Cartera y Abonos en feature/ui-individual-debts.
+* **Objetivo de la consulta:** Quise mantener sincronizado el cliente y presentar ventas fiadas, deuda general, detalle e historial sin cambiar las reglas comerciales.
+* **Resumen de la respuesta recibida:** Sincronicé la tabla y el selector de clientes; separé total pendiente, deuda de ventas y deuda general. Añadí fecha, importes y productos de la venta seleccionada y su historial real de pagos, indicando los datos históricos no disponibles. Organicé confirmaciones informativas y estados vacíos, consultas fallidas, resultados inciertos y escrituras confirmadas cuyo refresco falla.
+* **Qué se acepta, modifica o descarta y por qué:** Conservé la deuda general como saldo agregado y movimientos por cliente, sin atribuir sus pagos a cargos concretos. Mantuve los flujos, validaciones de sobrepago, claves de idempotencia y permisos existentes. No registré ingresos manuales adicionales en Caja ni modifiqué servicios, entidades, SQL, autenticación o reportes. La confirmación es un resumen previo, no un diálogo modal cancelable.
+* **Verificación realizada:** Pasaron 55 pruebas dirigidas con Temurin 17.0.21+9, cero omitidas, fallos y errores. Comprobé selección, saldos, pagos, permisos, refresco y controles accesibles mediante desplazamiento. Ajusté la medición de una regresión visual para usar el viewport real y recalcular el layout, sin eliminar sus aserciones. Preparé capturas JavaFX con fixtures sintéticos aislados en memoria y un paquete verificable, fuera del repositorio.
+* **Commit o Pull Request relacionado:** Implementación local de feature/ui-individual-debts, entregada para revisión independiente sin publicar todavía.
+
+### Interacción 64 – Recuperación del abono completo con respuesta perdida
+
+* **Fecha:** 29/11/2026.
+* **Herramienta:** Asistente de inteligencia artificial.
+* **Fase, tarea y rama:** Atendí los hallazgos de la revisión técnica de feature/ui-individual-debts.
+* **Objetivo de la consulta:** Quise resolver el bloqueo que impedía recuperar un pago completo cuando la escritura se confirmaba, pero se perdía su respuesta.
+* **Resumen de la respuesta recibida:** Reproduje el problema: al actualizar Cartera, la venta pagada desaparecía de pendientes y el botón quedaba deshabilitado. Separé la recuperación de la selección visible, manteniendo el destino, importe, medio y clave originales. Revalidé la sesión antes del envío y conservé la operación incierta ante fallos de consulta. Al resolverla, cualquier abono nuevo vuelve a requerir una venta pendiente seleccionada y una consulta válida.
+* **Qué se acepta, modifica o descarta y por qué:** Coloqué el resumen antes del botón, con cliente, destino, importe, medio y saldo estimado solo cuando puede calcularse con los datos consultados. Durante la incertidumbre no presenté un saldo como confirmado. Mantuve la validación definitiva en los flujos y no permití sustituir el destino pendiente desde otra selección ni enviar otro importe o medio con su referencia.
+* **Verificación realizada:** Pasaron 61 pruebas dirigidas, cero omitidas, fallos y errores. Añadí regresiones de pago completo perdido y recuperado con payload idéntico y un único recaudo, cambios de cliente y venta con distintos historiales, cambio del medio, sesión revocada y rechazo de una escritura nueva sin selección. Revisé por inspección que limpiar una consulta fallida no borra la referencia incierta; no afirmé una prueba dedicada que combinara todos esos fallos en una sola secuencia.
+* **Commit o Pull Request relacionado:** Correcciones locales incluidas en feat(javafx): simplify portfolio and improve individual sale payment recovery; sin cambios a contratos de Jesús.
+
+### Interacción 65 – Validación definitiva y revisión de evidencias
+
+* **Fecha:** 29/11/2026.
+* **Herramienta:** Asistente de inteligencia artificial.
+* **Fase, tarea y rama:** Completé la validación y preparé el cierre autorizado de la primera etapa de Cartera.
+* **Objetivo de la consulta:** Quise confirmar la versión definitiva y entregar evidencia íntegra antes de separar implementación y bitácora en dos commits.
+* **Resumen de la respuesta recibida:** La ejecución completa inicial terminó con 980 casos: 908 aprobados, 71 PostgreSQL omitidos y un error por una aserción que esperaba el subtítulo anterior. Corregí únicamente ese literal; conservé la carga de FXML, la comparación exacta y las tres comprobaciones de presentaciones. La regresión puntual pasó. Después ejecuté nuevamente la suite completa sobre la versión definitiva con autorización expresa.
+* **Qué se acepta, modifica o descarta y por qué:** Recibí una revisión independiente favorable del diff, informe y log, y de ocho capturas seleccionadas entre las 34 finales generadas. Conservé las capturas y sus originales sin repetirlas porque el código visual no cambió. Preparé la carpeta del Escritorio con diff, informe, log, listado, índice y manifiesto; verifiqué 39 archivos más el manifiesto. Excluí credenciales, capturadores, logs, fotografías de prueba y el script local de los commits. Las obligaciones generales individuales siguen pendientes de los contratos de Jesús.
+* **Verificación realizada:** mvn -o clean verify con Temurin 17.0.21+9 terminó con BUILD SUCCESS: 980 casos, 909 aprobados, 71 integraciones PostgreSQL omitidas, cero fallos y errores. Las pruebas dirigidas forman parte de ese total y no se suman aparte. Conservé evidencia visual de ADMINISTRATOR y WORKER a 1280×800, 800×600 y 560×600, incluidos resumen, pago completo incierto y recuperado. Comprobé git diff --check y el archivo nuevo. Antes del cierre ejecuté git fetch origin: origin/develop seguía en 45b1861 y el diff de los seis archivos conservaba exactamente el SHA-256 revisado. No repetí pruebas porque no cambió el código, ni validé PostgreSQL real o ejecuté migraciones.
+* **Commit o Pull Request relacionado:** Cierre autorizado con feat(javafx): simplify portfolio and improve individual sale payment recovery y docs(ai): record portfolio implementation and validation; publicación de feature/ui-individual-debts sin crear todavía el PR ni fusionar ramas.
