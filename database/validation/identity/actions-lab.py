@@ -24,6 +24,7 @@ AUTHORIZED_BRANCHES = {
     "feature/jesus-customers-crud": "pr29-customers",
     "feature/jesus-db-deployment": "pr30-deployment",
     "feature/commercial-transformation": "pr31-commercial",
+    "feature/jesus-general-obligations": "pr37-obligations",
 }
 event = ENV.get("GITHUB_EVENT_NAME")
 branch = ENV.get("GITHUB_HEAD_REF") if event == "pull_request" else ENV.get("GITHUB_REF_NAME")
@@ -42,7 +43,8 @@ if event == "pull_request":
             or head["ref"] != branch or head["sha"] != ENV["LAB_SOURCE_HEAD"]
             or (expected_authorization == "pr29-customers" and payload["number"] != 29)
             or (expected_authorization == "pr30-deployment" and payload["number"] != 30)
-            or (expected_authorization == "pr31-commercial" and payload["number"] != 31)):
+            or (expected_authorization == "pr31-commercial" and payload["number"] != 31)
+            or (expected_authorization == "pr37-obligations" and payload["number"] != 37)):
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
@@ -300,7 +302,7 @@ def main():
     save("incomplete-schema.log", psql(["database/validation/identity/incomplete.psql"]).stdout)
     java_tests("incomplete")
     cleanup()
-    if expected_authorization in ("pr30-deployment", "pr31-commercial"):
+    if expected_authorization in ("pr30-deployment", "pr31-commercial", "pr37-obligations"):
         start("commercial")
         save("commercial-schema.log", psql(["database/deployment/install.psql"]).stdout)
         java_tests("commercial")

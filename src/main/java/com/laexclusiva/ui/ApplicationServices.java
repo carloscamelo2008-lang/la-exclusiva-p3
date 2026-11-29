@@ -185,6 +185,8 @@ public final class ApplicationServices {
         var generalDebt = new InMemoryCustomerGeneralDebtWorkflow(customers, sales);
         generalDebtReference.set(generalDebt);
         CashWorkflow cash = new InMemoryCashWorkflow(sales, generalDebt);
+        var generalObligations = CustomerGeneralObligationService.inMemory(generalDebt,
+                Clock.system(ZoneId.of("America/Bogota")), identity.authorization());
         Services purchases = PurchasesModuleFactory.inMemory(products, inventoryRepository, movements,
                 identity.authorization(), identity.users());
         AdministrativeAuditService auditService = new AdministrativeAuditService(auditRepository, identity.authorization());
@@ -195,7 +197,7 @@ public final class ApplicationServices {
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_OWNER_CONFIRMED"),
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_VERIFIED_BY_ADMIN"));
         return new ApplicationServices(customers, sellers, products, inventory, sales, null, false,
-                generalDebt, null, cash, identity, purchases, collections, auditService);
+                generalDebt, generalObligations, cash, identity, purchases, collections, auditService);
     }
 
     private static ApplicationServices postgres(DatabaseConfig config, Map<String, String> environment) {
@@ -229,7 +231,7 @@ public final class ApplicationServices {
                 debtQuery, customerBalances, generalDebtRepository, cashRepository, transactions, debtClock);
         var generalObligations = new CustomerGeneralObligationService(generalDebt,
                 new GeneralObligationRepositoryJdbc(provider, transactions), generalDebtRepository, customerBalances,
-                cashRepository, transactions, debtClock);
+                cashRepository, transactions, debtClock, identity.authorization());
         CashWorkflow cash = new CashWorkflowJdbc(cashRepository, transactions);
         CustomerCollectionRepository collectionRepository = new CustomerCollectionRepositoryJdbc(provider, transactions);
         AdministrativeAuditService auditService = new AdministrativeAuditService(auditRepository,
@@ -298,9 +300,9 @@ public final class ApplicationServices {
     public boolean postgresMode() { return postgresMode; }
     /** Flujos de deuda general y auditoría separados de los abonos a ventas. */
     public CustomerGeneralDebtWorkflow generalDebt() { return generalDebt; }
-    /** Obligaciones individuales disponibles en la composición PostgreSQL. */
+    /** Obligaciones individuales de la composición activa. */
     public java.util.Optional<CustomerGeneralObligationService> generalObligations() {
-        return java.util.Optional.ofNullable(generalObligations);
+        return java.util.Optional.of(generalObligations);
     }
     /** Registro de efectivo recibido y egresado, sin sumar facturación como efectivo. */
     public CashWorkflow cash() { return cash; }

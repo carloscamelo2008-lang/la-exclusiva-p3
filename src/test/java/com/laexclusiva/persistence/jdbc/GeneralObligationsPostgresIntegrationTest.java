@@ -8,12 +8,17 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import com.laexclusiva.model.Customer;
 import com.laexclusiva.model.GeneralObligation;
 import com.laexclusiva.model.PaymentMethod;
+import com.laexclusiva.model.UserSession;
 import com.laexclusiva.repository.jdbc.CashMovementRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerBalanceAdjusterJdbc;
 import com.laexclusiva.repository.jdbc.CustomerDebtQueryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerGeneralDebtMovementRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.GeneralObligationRepositoryJdbc;
+import com.laexclusiva.repository.jdbc.UserRepositoryJdbc;
+import com.laexclusiva.security.PasswordHasher;
+import com.laexclusiva.service.AuthenticationService;
+import com.laexclusiva.service.AuthorizationService;
 import com.laexclusiva.service.CustomerGeneralDebtWorkflowJdbc;
 import com.laexclusiva.service.CustomerGeneralObligationService;
 import java.math.BigDecimal;
@@ -36,6 +41,7 @@ class GeneralObligationsPostgresIntegrationTest {
     private String customer;
     private String prefix;
     private long actor;
+    private UserSession session;
 
     @BeforeEach
     void prepareOwnedFixtures() {
@@ -52,21 +58,24 @@ class GeneralObligationsPostgresIntegrationTest {
         var movements = new CustomerGeneralDebtMovementRepositoryJdbc(provider, transactions);
         var cash = new CashMovementRepositoryJdbc(provider, transactions);
         var clock = Clock.fixed(Instant.parse("2026-01-01T17:00:00Z"), ZoneId.of("America/Bogota"));
+        var authentication = new AuthenticationService(new UserRepositoryJdbc(provider));
         legacy = new CustomerGeneralDebtWorkflowJdbc(customers, new CustomerDebtQueryJdbc(provider), balances,
                 movements, cash, transactions, clock);
         service = new CustomerGeneralObligationService(legacy, new GeneralObligationRepositoryJdbc(provider, transactions),
-                movements, balances, cash, transactions, clock);
+                movements, balances, cash, transactions, clock, new AuthorizationService(authentication.sessions()));
         prefix = "ob-" + UUID.randomUUID().toString().replace("-", "");
         customer = prefix;
+        String password = UUID.randomUUID().toString();
         transactions.inTransaction(() -> {
             customers.save(new Customer(customer, "Cliente de pruebas", Long.toUnsignedString(UUID.randomUUID()
                     .getMostSignificantBits()), "Dirección de pruebas"));
             actor = scalar("""
                     INSERT INTO public.user_account (username, password_hash, role, created_at)
                     VALUES (?, ?, 'ADMINISTRATOR', CURRENT_TIMESTAMP) RETURNING id
-                    """, prefix, UUID.randomUUID().toString()).longValueExact();
+                    """, prefix, PasswordHasher.hash(password)).longValueExact();
             return null;
         });
+        session = authentication.createSession(prefix, password).orElseThrow();
     }
 
     @AfterEach
@@ -86,30 +95,30 @@ class GeneralObligationsPostgresIntegrationTest {
     void separatesHistoryAndPaysIndividualObligationIdempotently() {
         legacy.registerDebt(customer, money("15.00"), "Envases", "Histórico", prefix + "-historical");
         assertThrows(IllegalArgumentException.class, () ->
-                service.create(customer, "Envases", money("0.001"), prefix + "-invalid", actor));
-        var obligation = service.create(customer, "Envases", money("40.00"), prefix + "-create", actor);
+                service.create(session, customer, "Envases", money("0.001"), prefix + "-invalid"));
+        var obligation = service.create(session, customer, "Envases", money("40.00"), prefix + "-create");
         assertEquals(GeneralObligation.Status.OPEN, obligation.status());
-        assertEquals(obligation, service.create(customer, "Envases", money("40"), prefix + "-create", actor));
+        assertEquals(obligation, service.create(session, customer, "Envases", money("40"), prefix + "-create"));
         assertThrows(IllegalArgumentException.class, () ->
-                service.create(customer, "Otro concepto", money("40"), prefix + "-create", actor));
+                service.create(session, customer, "Otro concepto", money("40"), prefix + "-create"));
         assertThrows(IllegalArgumentException.class, () ->
                 legacy.registerPayment(customer, money("16"), "Envases", "Histórico", prefix + "-excess", PaymentMethod.OTRO));
         legacy.registerPayment(customer, money("5"), "Envases", "Histórico", prefix + "-legacy-pay", PaymentMethod.EFECTIVO);
 
-        var partial = service.pay(obligation.id(), money("10"), PaymentMethod.TRANSFERENCIA, prefix + "-partial", actor);
-        assertEquals(partial, service.pay(obligation.id(), money("10.00"), PaymentMethod.TRANSFERENCIA,
-                prefix + "-partial", actor));
+        var partial = service.pay(session, obligation.id(), money("10"), PaymentMethod.TRANSFERENCIA, prefix + "-partial");
+        assertEquals(partial, service.pay(session, obligation.id(), money("10.00"), PaymentMethod.TRANSFERENCIA,
+                prefix + "-partial"));
         assertThrows(IllegalArgumentException.class, () ->
-                service.pay(obligation.id(), money("10"), PaymentMethod.EFECTIVO, prefix + "-partial", actor));
-        assertEquals(money("30.00"), service.findByCustomer(customer).individual().get(0).obligation().pendingAmount());
+                service.pay(session, obligation.id(), money("10"), PaymentMethod.EFECTIVO, prefix + "-partial"));
+        assertEquals(money("30.00"), service.findByCustomer(session, customer).individual().get(0).obligation().pendingAmount());
         assertThrows(IllegalArgumentException.class, () ->
-                service.pay(obligation.id(), money("30.01"), PaymentMethod.OTRO, prefix + "-excess", actor));
-        var paid = service.pay(obligation.id(), money("30"), PaymentMethod.EFECTIVO, prefix + "-paid", actor);
-        assertEquals(paid, service.pay(obligation.id(), money("30"), PaymentMethod.EFECTIVO, prefix + "-paid", actor));
+                service.pay(session, obligation.id(), money("30.01"), PaymentMethod.OTRO, prefix + "-excess"));
+        var paid = service.pay(session, obligation.id(), money("30"), PaymentMethod.EFECTIVO, prefix + "-paid");
+        assertEquals(paid, service.pay(session, obligation.id(), money("30"), PaymentMethod.EFECTIVO, prefix + "-paid"));
         assertThrows(IllegalArgumentException.class, () ->
-                service.pay(obligation.id(), money("1"), PaymentMethod.EFECTIVO, prefix + "-closed", actor));
+                service.pay(session, obligation.id(), money("1"), PaymentMethod.EFECTIVO, prefix + "-closed"));
 
-        var report = service.findByCustomer(customer);
+        var report = service.findByCustomer(session, customer);
         assertEquals(money("10.00"), report.historical().pendingAmount());
         assertEquals(2, report.historical().movements().size());
         report.historical().movements().forEach(row -> assertNull(row.obligationId()));
@@ -125,8 +134,23 @@ class GeneralObligationsPostgresIntegrationTest {
     }
 
     @Test
+    void payingOneOpenObligationDoesNotTouchTheOther() {
+        var first = service.create(session, customer, "Envases", money("40"), prefix + "-first");
+        var second = service.create(session, customer, "Transporte", money("25"), prefix + "-second");
+        service.pay(session, first.id(), money("15"), PaymentMethod.TRANSFERENCIA, prefix + "-partial");
+
+        var items = service.findByCustomer(session, customer).individual();
+        assertEquals(money("25.00"), items.get(0).obligation().pendingAmount());
+        assertEquals(1, items.get(0).payments().size());
+        assertEquals(second, items.get(1).obligation());
+        assertEquals(GeneralObligation.Status.OPEN, items.get(1).obligation().status());
+        assertEquals(0, items.get(1).payments().size());
+        assertEquals(1, receiptCount());
+    }
+
+    @Test
     void cashConflictRollsBackTheObligationAndItsPayment() {
-        var obligation = service.create(customer, "Envases", money("40.00"), prefix + "-create", actor);
+        var obligation = service.create(session, customer, "Envases", money("40.00"), prefix + "-create");
         String key = prefix + "-conflict";
         execute("""
                 INSERT INTO public.cash_movement
@@ -136,8 +160,8 @@ class GeneralObligationsPostgresIntegrationTest {
                         ?, repeat('a', 64), 'MANUAL', ?)
                 """, "GENERAL-DEBT-PAYMENT:" + key, key);
         assertThrows(IllegalArgumentException.class, () ->
-                service.pay(obligation.id(), money("10"), PaymentMethod.EFECTIVO, key, actor));
-        var item = service.findByCustomer(customer).individual().get(0);
+                service.pay(session, obligation.id(), money("10"), PaymentMethod.EFECTIVO, key));
+        var item = service.findByCustomer(session, customer).individual().get(0);
         assertEquals(money("40.00"), item.obligation().pendingAmount());
         assertEquals(0, item.payments().size());
         assertEquals(money("40.00"), legacy.findBalance(customer).generalDebt());
@@ -146,7 +170,7 @@ class GeneralObligationsPostgresIntegrationTest {
 
     @Test
     void concurrentPaymentsCannotSpendTheSamePendingBalance() throws Exception {
-        var obligation = service.create(customer, "Envases", money("40.00"), prefix + "-create", actor);
+        var obligation = service.create(session, customer, "Envases", money("40.00"), prefix + "-create");
         var start = new CountDownLatch(1);
         var pool = Executors.newFixedThreadPool(2);
         try {
@@ -158,7 +182,7 @@ class GeneralObligationsPostgresIntegrationTest {
             pool.shutdownNow();
             pool.awaitTermination(10, TimeUnit.SECONDS);
         }
-        var item = service.findByCustomer(customer).individual().get(0);
+        var item = service.findByCustomer(session, customer).individual().get(0);
         assertEquals(money("10.00"), item.obligation().pendingAmount());
         assertEquals(1, item.payments().size());
         assertEquals(1, receiptCount());
@@ -167,7 +191,7 @@ class GeneralObligationsPostgresIntegrationTest {
     private int attempt(CountDownLatch start, long obligationId, String key) throws InterruptedException {
         start.await();
         try {
-            service.pay(obligationId, money("30"), PaymentMethod.EFECTIVO, key, actor);
+            service.pay(session, obligationId, money("30"), PaymentMethod.EFECTIVO, key);
             return 1;
         } catch (IllegalArgumentException excessive) {
             return 0;

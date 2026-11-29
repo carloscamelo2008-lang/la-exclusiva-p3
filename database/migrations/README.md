@@ -177,11 +177,13 @@ Así conserva saldos de apertura que puedan preceder al libro histórico.
 La consulta histórica contiene exclusivamente movimientos sin obligación.
 
 JavaFX puede obtener `CustomerGeneralObligationService` desde
-`ApplicationServices.generalObligations()` en PostgreSQL. Las operaciones son
-`create(customerId, concept, amount, key, actorUserId)`,
-`pay(obligationId, amount, method, key, actorUserId)` y
-`findByCustomer(customerId)`. Usa la autorización vigente de Cartera
-(`REGISTER_GENERAL_DEBT` o `REGISTER_PAYMENT` para escrituras) y deriva el
-actor de la sesión. El abono histórico sigue en `generalDebt().registerPayment`,
+`ApplicationServices.generalObligations()` en PostgreSQL y en memoria.
+Usa `create(session, customerId, concept, amount, key)`,
+`pay(session, obligationId, amount, method, key)` y
+`findByCustomer(session, customerId)`. El servicio revalida la sesión con
+su autoridad, deriva la identidad del actor y exige los permisos
+`REGISTER_GENERAL_DEBT`, `REGISTER_PAYMENT` y `VIEW_PORTFOLIO`,
+respectivamente. Las variantes sin sesión explícita requieren un ámbito
+autorizado por la misma autoridad. El abono histórico sigue en `generalDebt().registerPayment`,
 limitado al saldo histórico disponible. Reutiliza la clave al reintentar una
 operación y genera otra para una operación nueva.

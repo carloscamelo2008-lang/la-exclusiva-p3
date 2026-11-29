@@ -136,7 +136,11 @@ public final class CustomerGeneralDebtWorkflowJdbc implements CustomerGeneralDeb
     }
 
     BigDecimal historicalPending(String customerId, CustomerDebtBreakdown breakdown) {
-        BigDecimal historical = breakdown.generalDebt().subtract(movements.individualPending(customerId));
+        return historicalPending(breakdown, movements.individualPending(customerId));
+    }
+
+    static BigDecimal historicalPending(CustomerDebtBreakdown breakdown, BigDecimal individualPending) {
+        BigDecimal historical = breakdown.generalDebt().subtract(individualPending);
         if (historical.signum() < 0) {
             throw new IllegalStateException("El saldo general es inferior a las obligaciones individuales.");
         }

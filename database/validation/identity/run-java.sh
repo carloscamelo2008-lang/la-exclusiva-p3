@@ -2,12 +2,13 @@
 # No ejecutado durante preparación. Requiere autorización para las escrituras de las pruebas.
 set -euo pipefail
 case "${LAB_SOURCE_BRANCH:-}:${IDENTITY_LAB_AUTHORIZED:-}" in
-  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial) ;;
+  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial|feature/jesus-general-obligations:pr37-obligations) ;;
   *) echo "Rama sin autorización para el laboratorio" >&2; exit 2 ;;
 esac
 if [[ "${LAB_SCENARIO:-identity}" == commercial &&
       "${IDENTITY_LAB_AUTHORIZED:-}" != pr30-deployment &&
-      "${IDENTITY_LAB_AUTHORIZED:-}" != pr31-commercial ]]; then
+      "${IDENTITY_LAB_AUTHORIZED:-}" != pr31-commercial &&
+      "${IDENTITY_LAB_AUTHORIZED:-}" != pr37-obligations ]]; then
   echo "Escenario comercial sin autorización" >&2
   exit 2
 fi
