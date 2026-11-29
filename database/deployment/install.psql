@@ -1,6 +1,6 @@
 -- database/deployment/install.psql
 -- Base del instalador comercial para La Exclusiva (PostgreSQL local).
--- Aplica las 18 migraciones comerciales registradas, hasta V114 inclusive.
+-- Aplica las 19 migraciones comerciales registradas, hasta V115 inclusive.
 -- No incluye fixtures ni datos de demostracion.
 
 \set ON_ERROR_STOP on
@@ -49,6 +49,7 @@ COMMIT;
 \ir ../migrations/V112__audit_actors_and_payment_methods.sql
 \ir ../migrations/V113__retire_customer_credit_limit.sql
 \ir ../migrations/V114__product_image_reference.sql
+\ir ../migrations/V115__individual_general_obligations.sql
 
 BEGIN;
 
@@ -70,6 +71,7 @@ INSERT INTO public.schema_migration (version, script_name) VALUES
     ('V111', 'V111__customer_credit_limit.sql'),
     ('V112', 'V112__audit_actors_and_payment_methods.sql'),
     ('V113', 'V113__retire_customer_credit_limit.sql'),
-    ('V114', 'V114__product_image_reference.sql');
+    ('V114', 'V114__product_image_reference.sql'),
+    ('V115', 'V115__individual_general_obligations.sql');
 
 COMMIT;

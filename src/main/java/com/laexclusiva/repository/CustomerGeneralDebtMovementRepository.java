@@ -1,6 +1,8 @@
 package com.laexclusiva.repository;
 
 import com.laexclusiva.model.GeneralDebtMovement;
+import com.laexclusiva.model.GeneralDebtMovementType;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -39,4 +41,13 @@ public interface CustomerGeneralDebtMovementRepository {
      * @return movimientos históricos en orden cronológico
      */
     List<GeneralDebtMovement> find(String customerId, LocalDate from, LocalDate through, String category);
+
+    /** Saldo de obligaciones individuales, excluido del importe disponible para un abono histórico. */
+    default BigDecimal individualPending(String customerId) {
+        return find(customerId, null, null, null).stream()
+                .filter(movement -> movement.obligationId() != null)
+                .map(movement -> movement.type() == GeneralDebtMovementType.PAYMENT
+                        ? movement.amount().negate() : movement.amount())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
 }

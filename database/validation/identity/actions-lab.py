@@ -25,6 +25,7 @@ AUTHORIZED_BRANCHES = {
     "feature/jesus-db-deployment": "pr30-deployment",
     "feature/commercial-transformation": "pr31-commercial",
     "feature/commercial-reports": "pr33-reports",
+    "feature/jesus-general-obligations": "pr37-obligations",
 }
 event = ENV.get("GITHUB_EVENT_NAME")
 branch = ENV.get("GITHUB_HEAD_REF") if event == "pull_request" else ENV.get("GITHUB_REF_NAME")
@@ -44,7 +45,8 @@ if event == "pull_request":
             or (expected_authorization == "pr29-customers" and payload["number"] != 29)
             or (expected_authorization == "pr30-deployment" and payload["number"] != 30)
             or (expected_authorization == "pr31-commercial" and payload["number"] != 31)
-            or (expected_authorization == "pr33-reports" and payload["number"] != 33)):
+            or (expected_authorization == "pr33-reports" and payload["number"] != 33)
+            or (expected_authorization == "pr37-obligations" and payload["number"] != 37)):
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
@@ -257,7 +259,7 @@ def main():
                        "V108__administrative_audit.sql", "V109__reminder_review_and_delivery_reconciliation.sql",
                        "V110__customer_phone_uniqueness.sql", "V111__customer_credit_limit.sql",
                        "V112__audit_actors_and_payment_methods.sql", "V113__retire_customer_credit_limit.sql",
-                       "V114__product_image_reference.sql")
+                       "V114__product_image_reference.sql", "V115__individual_general_obligations.sql")
     application_sql = (LAB / "application.psql").read_text(encoding="utf-8")
     applied = tuple(re.findall(r"^\\ir ../../migrations/(V[^\s]+\.sql)$", application_sql, re.MULTILINE))
     assert applied == migration_names, "La secuencia SQL no coincide con las migraciones esperadas."
@@ -302,7 +304,7 @@ def main():
     save("incomplete-schema.log", psql(["database/validation/identity/incomplete.psql"]).stdout)
     java_tests("incomplete")
     cleanup()
-    if expected_authorization in ("pr30-deployment", "pr31-commercial"):
+    if expected_authorization in ("pr30-deployment", "pr31-commercial", "pr37-obligations"):
         start("commercial")
         save("commercial-schema.log", psql(["database/deployment/install.psql"]).stdout)
         java_tests("commercial")

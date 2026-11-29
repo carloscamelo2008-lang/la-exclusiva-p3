@@ -1,13 +1,12 @@
-# Despliegue de V110–V114
+# Despliegue de V110–V115
 
 ## Instalación desde cero
 
 `database/deployment/install.psql` requiere un esquema `public` vacío y el rol
 dueño/instalador con permisos de DDL. Ejecuta el comando documentado en
 [PostgreSQL y JDBC](../README.md#instalación-comercial-y-rol-aplicativo).
-El orden conserva las 16 versiones anteriores y agrega V113/V114 después de
-V112: `V001 → V004 → V002 → V100 … V112 → V113 → V114`. El instalador registra
-exactamente las 18 versiones en `public.schema_migration` tras aplicar todas
+El orden es `V001 → V004 → V002 → V100 … V112 → V113 → V114 → V115`. El instalador
+registra las 19 versiones en `public.schema_migration` tras aplicar todas
 las migraciones. `ON_ERROR_STOP` detiene la ejecución ante errores; las
 migraciones tienen transacciones individuales, por lo que un fallo puede dejar
 cambios previos confirmados y sin historial final. Conserva el diagnóstico y
@@ -27,7 +26,7 @@ mvn "-Dlaexclusiva.test.postgres.commercialDeployment=true" "-Dtest=PostgresStar
 El laboratorio de GitHub Actions de PR #30 y el escenario comercial autorizado
 del PR #31 aprovisionan clústeres efímeros aislados, aplican el instalador y
 exigen que las tres pruebas del verificador se ejecuten sin omisiones. El
-escenario también comprueba las 18 migraciones hasta V114. Para reproducirlo
+escenario también comprueba las 19 migraciones hasta V115. Para reproducirlo
 localmente, usa un clúster de ensayo con autenticación por contraseña (SCRAM),
 una base vacía y el mismo instalador. Dos pruebas aíslan los permisos mediante
 `SET LOCAL ROLE` y rollback.
@@ -163,3 +162,28 @@ escrituras en columnas restantes. Los laboratorios efímeros de CI del HEAD
 `74346e7def62c027b8d14a3670a467a3fabe3925` aplicaron y verificaron V114 bajo PostgreSQL 18; ambos
 terminaron 122/122 pruebas PostgreSQL aprobadas. El resultado no autoriza repetir la migración en
 una base persistente.
+
+## Obligaciones generales individuales (V115)
+
+Aplica V115 después de V114 y registra la versión en `schema_migration` si
+actualizas una instalación existente. El instalador registra las 19
+versiones al preparar un esquema vacío.
+
+V115 crea `customer_general_obligation` y un vínculo nullable en
+`customer_general_debt_movement`. Los movimientos previos conservan
+`obligation_id IS NULL`. El saldo histórico disponible se obtiene del saldo
+agregado del cliente menos la deuda por ventas y los pendientes individuales.
+Así conserva saldos de apertura que puedan preceder al libro histórico.
+La consulta histórica contiene exclusivamente movimientos sin obligación.
+
+JavaFX puede obtener `CustomerGeneralObligationService` desde
+`ApplicationServices.generalObligations()` en PostgreSQL y en memoria.
+Usa `create(session, customerId, concept, amount, key)`,
+`pay(session, obligationId, amount, method, key)` y
+`findByCustomer(session, customerId)`. El servicio revalida la sesión con
+su autoridad, deriva la identidad del actor y exige los permisos
+`REGISTER_GENERAL_DEBT`, `REGISTER_PAYMENT` y `VIEW_PORTFOLIO`,
+respectivamente. Las variantes sin sesión explícita requieren un ámbito
+autorizado por la misma autoridad. El abono histórico sigue en `generalDebt().registerPayment`,
+limitado al saldo histórico disponible. Reutiliza la clave al reintentar una
+operación y genera otra para una operación nueva.
