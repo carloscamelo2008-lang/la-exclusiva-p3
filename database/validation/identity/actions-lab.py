@@ -24,6 +24,7 @@ AUTHORIZED_BRANCHES = {
     "feature/jesus-customers-crud": "pr29-customers",
     "feature/jesus-db-deployment": "pr30-deployment",
     "feature/commercial-transformation": "pr31-commercial",
+    "feature/commercial-reports": "pr33-reports",
 }
 event = ENV.get("GITHUB_EVENT_NAME")
 branch = ENV.get("GITHUB_HEAD_REF") if event == "pull_request" else ENV.get("GITHUB_REF_NAME")
@@ -42,7 +43,8 @@ if event == "pull_request":
             or head["ref"] != branch or head["sha"] != ENV["LAB_SOURCE_HEAD"]
             or (expected_authorization == "pr29-customers" and payload["number"] != 29)
             or (expected_authorization == "pr30-deployment" and payload["number"] != 30)
-            or (expected_authorization == "pr31-commercial" and payload["number"] != 31)):
+            or (expected_authorization == "pr31-commercial" and payload["number"] != 31)
+            or (expected_authorization == "pr33-reports" and payload["number"] != 33)):
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")

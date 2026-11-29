@@ -13,8 +13,9 @@ import com.laexclusiva.model.SaleLine;
 import com.laexclusiva.model.SalePayment;
 import com.laexclusiva.model.SalePresentation;
 import com.laexclusiva.model.Seller;
-import com.laexclusiva.repository.jdbc.SaleRepositoryJdbc;
 import com.laexclusiva.repository.IdempotentSaleRepository;
+import com.laexclusiva.repository.jdbc.SaleRepositoryJdbc;
+import com.laexclusiva.time.BusinessTime;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -240,7 +241,8 @@ class SaleRepositoryJdbcTest {
         assertTrue(customerLock >= 0 && customerLock < saleLock,
                 "El abono debe bloquear primero el cliente y luego la venta.");
         assertEquals(first.getTimestamp(), retry.getTimestamp());
-        assertEquals(originalTime, retry.getTimestamp());
+        assertEquals(BusinessTime.now(Clock.fixed(originalTime.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)),
+                retry.getTimestamp());
         assertEquals(BigDecimal.valueOf(5_000).setScale(2), retry.getAmount());
     }
 
@@ -258,7 +260,8 @@ class SaleRepositoryJdbcTest {
 
         assertEquals(2, database.payments.size());
         assertEquals(first.getTimestamp(), second.getTimestamp());
-        assertEquals(fixedTime, first.getTimestamp());
+        assertEquals(BusinessTime.now(Clock.fixed(fixedTime.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)),
+                first.getTimestamp());
     }
 
     @Test
