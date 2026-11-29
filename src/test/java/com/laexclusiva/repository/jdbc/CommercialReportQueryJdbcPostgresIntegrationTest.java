@@ -17,6 +17,7 @@ import com.laexclusiva.security.PasswordHasher;
 import com.laexclusiva.service.CommercialReportingService;
 import com.laexclusiva.ui.IdentityServices;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -130,6 +131,7 @@ class CommercialReportQueryJdbcPostgresIntegrationTest {
         private final String productOne;
         private final String productTwo;
         private final String customerId;
+        private final String customerPhone;
         private final List<String> saleIds;
         private final List<String> cashKeys;
 
@@ -139,6 +141,7 @@ class CommercialReportQueryJdbcPostgresIntegrationTest {
             productOne = "RPT-P1-" + token;
             productTwo = "RPT-P2-" + token;
             customerId = "RPT-C-" + token;
+            customerPhone = new BigInteger(token, 16).toString();
             saleIds = List.of("RPT-A-" + token, "RPT-B-" + token, "RPT-C-" + token,
                     "RPT-BEFORE-" + token, "RPT-AFTER-" + token);
             cashKeys = List.of("RPT-CASH-" + token + "-A1", "RPT-CASH-" + token + "-A2",
@@ -150,6 +153,7 @@ class CommercialReportQueryJdbcPostgresIntegrationTest {
             assertAbsent(provider, "seller", "id", List.of(sellerOne, sellerTwo));
             assertAbsent(provider, "beer_product", "id", List.of(productOne, productTwo));
             assertAbsent(provider, "customer", "id", List.of(customerId));
+            assertAbsent(provider, "customer", "phone", List.of(customerPhone));
             assertAbsent(provider, "sale", "id", saleIds);
             assertAbsent(provider, "cash_movement", "idempotency_key", cashKeys);
         }
@@ -164,7 +168,7 @@ class CommercialReportQueryJdbcPostgresIntegrationTest {
             execute(provider, "INSERT INTO beer_product (id,name,volume_ml,units_per_basket,container_type,container_group) VALUES (?,?,?,?,?,?)",
                     productTwo, "Producto reporte ficticio 2", 250, 24, "NON_RETURNABLE_CAN", null);
             execute(provider, "INSERT INTO customer (id,name,phone,address,balance) VALUES (?,?,?,?,?)",
-                    customerId, "Cliente reporte ficticio", "RPT-3000000003", "Dirección de prueba", new BigDecimal("140.00"));
+                    customerId, "Cliente reporte ficticio", customerPhone, "Dirección de prueba", new BigDecimal("140.00"));
 
             LocalDateTime start = LocalDateTime.of(2030, 1, 10, 0, 0);
             LocalDateTime end = LocalDateTime.of(2030, 1, 11, 23, 59, 59, 999_999_000);
