@@ -92,16 +92,31 @@ public class AuthorizationService {
         }
     }
 
-    private static final ThreadLocal<AuthenticatedPrincipal> operationActor = new ThreadLocal<>();
+    private record Operation(AuthorizationService authority, UserSession session, AuthenticatedPrincipal actor) { }
+    private static final ThreadLocal<Operation> operationActor = new ThreadLocal<>();
 
     /** Actor validado para la operación síncrona en curso, si existe. */
     public static AuthenticatedPrincipal operationActor() {
-        return operationActor.get();
+        Operation operation = operationActor.get();
+        return operation == null ? null : operation.actor();
     }
 
     static Long operationUserId() {
         AuthenticatedPrincipal principal = operationActor();
         return principal == null ? null : principal.userId();
+    }
+
+    /** Revalida la sesión y el permiso específico dentro del ámbito de esta autoridad. */
+    long requireOperation(Permission permission) {
+        Operation operation = operationActor.get();
+        if (operation == null || operation.authority() != this) {
+            throw new SecurityException("La operación requiere una sesión autorizada.");
+        }
+        AuthenticatedPrincipal principal = currentPrincipal(operation.session());
+        if (!principal.role().hasPermission(permission)) {
+            throw new SecurityException("La sesión no permite ejecutar esta operación.");
+        }
+        return principal.userId();
     }
 
     static void requireSaleSeller(String sellerId, boolean requireActor) {
@@ -140,8 +155,8 @@ public class AuthorizationService {
         if (!principal.role().hasPermission(permission)) {
             throw new SecurityException("La sesión no permite ejecutar esta operación.");
         }
-        AuthenticatedPrincipal previous = operationActor.get();
-        operationActor.set(principal);
+        Operation previous = operationActor.get();
+        operationActor.set(new Operation(this, session, principal));
         try {
             return operation.get();
         } finally {

@@ -31,6 +31,7 @@ import com.laexclusiva.repository.jdbc.CustomerBalanceAdjusterJdbc;
 import com.laexclusiva.repository.jdbc.CustomerDebtQueryJdbc;
 import com.laexclusiva.repository.jdbc.CommercialReportQueryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerGeneralDebtMovementRepositoryJdbc;
+import com.laexclusiva.repository.jdbc.GeneralObligationRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.CashMovementRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerCollectionRepositoryJdbc;
@@ -45,6 +46,7 @@ import com.laexclusiva.service.SimulatedEmailDeliveryProvider;
 import com.laexclusiva.service.AdministrativeAuditService;
 import com.laexclusiva.service.CustomerGeneralDebtWorkflow;
 import com.laexclusiva.service.CustomerGeneralDebtWorkflowJdbc;
+import com.laexclusiva.service.CustomerGeneralObligationService;
 import com.laexclusiva.service.InMemoryCustomerGeneralDebtWorkflow;
 import com.laexclusiva.service.CashWorkflow;
 import com.laexclusiva.service.CashWorkflowJdbc;
@@ -83,6 +85,7 @@ public final class ApplicationServices {
     private final CustomerDebtQuery debtQuery;
     private final boolean postgresMode;
     private final CustomerGeneralDebtWorkflow generalDebt;
+    private final CustomerGeneralObligationService generalObligations;
     private final CashWorkflow cash;
     private final CommercialReportingService commercialReporting;
     private final IdentityServices identity;
@@ -93,7 +96,8 @@ public final class ApplicationServices {
     private ApplicationServices(CustomerService customers, SellerService sellers, ProductService products,
                                 InventoryService inventory, SalesWorkflow sales,
                                 CustomerDebtQuery debtQuery, boolean postgresMode,
-                                CustomerGeneralDebtWorkflow generalDebt, CashWorkflow cash,
+                                CustomerGeneralDebtWorkflow generalDebt, CustomerGeneralObligationService generalObligations,
+                                CashWorkflow cash,
                                 CommercialReportingService commercialReporting,
                                 IdentityServices identity, Services purchases,
                                 CollectionAssistantService collections,
@@ -106,6 +110,7 @@ public final class ApplicationServices {
         this.debtQuery = debtQuery;
         this.postgresMode = postgresMode;
         this.generalDebt = generalDebt;
+        this.generalObligations = generalObligations;
         this.cash = cash;
         this.commercialReporting = commercialReporting;
         this.identity = identity;
@@ -190,6 +195,8 @@ public final class ApplicationServices {
         var generalDebt = new InMemoryCustomerGeneralDebtWorkflow(customers, sales);
         generalDebtReference.set(generalDebt);
         CashWorkflow cash = new InMemoryCashWorkflow(sales, generalDebt);
+        var generalObligations = CustomerGeneralObligationService.inMemory(generalDebt,
+                businessClock, identity.authorization());
         CommercialReportingService commercialReporting = new CommercialReportingService(
                 new InMemoryCommercialReportQuery(sales, cash, sellerRepository, productRepository),
                 identity.authorization());
@@ -203,7 +210,7 @@ public final class ApplicationServices {
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_OWNER_CONFIRMED"),
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_VERIFIED_BY_ADMIN"));
         return new ApplicationServices(customers, sellers, products, inventory, sales, null, false,
-                generalDebt, cash, commercialReporting, identity, purchases, collections, auditService);
+                generalDebt, generalObligations, cash, commercialReporting, identity, purchases, collections, auditService);
     }
 
     private static ApplicationServices postgres(DatabaseConfig config, Map<String, String> environment) {
@@ -233,8 +240,11 @@ public final class ApplicationServices {
         SalesWorkflow sales = new JdbcSalesWorkflow(productRepository, customerRepository, sellerRepository,
                 saleRepository, saleRepository, debtQuery, customerBalances, inventoryAdjuster,
                 movementRepository, transactions, cashRepository, businessClock).requireAuthenticatedSales();
-        CustomerGeneralDebtWorkflow generalDebt = new CustomerGeneralDebtWorkflowJdbc(customerRepository,
-                debtQuery, customerBalances, generalDebtRepository, cashRepository, transactions);
+        var generalDebt = new CustomerGeneralDebtWorkflowJdbc(customerRepository,
+                debtQuery, customerBalances, generalDebtRepository, cashRepository, transactions, businessClock);
+        var generalObligations = new CustomerGeneralObligationService(generalDebt,
+                new GeneralObligationRepositoryJdbc(provider, transactions), generalDebtRepository, customerBalances,
+                cashRepository, transactions, businessClock, identity.authorization());
         CashWorkflow cash = new CashWorkflowJdbc(cashRepository, transactions);
         CommercialReportingService commercialReporting = new CommercialReportingService(
                 new CommercialReportQueryJdbc(provider, transactions), identity.authorization());
@@ -250,7 +260,7 @@ public final class ApplicationServices {
         Services purchases = PurchasesModuleFactory.postgres(provider, identity.authorization(), identity.users(),
                 products, transactions, inventoryAdjuster, movementRepository);
         return new ApplicationServices(customers, sellers, products, inventory, sales, debtQuery, true,
-                generalDebt, cash, commercialReporting, identity, purchases, collections, auditService);
+                generalDebt, generalObligations, cash, commercialReporting, identity, purchases, collections, auditService);
     }
 
     private static ColombiaContactWindow contactWindow(Map<String, String> environment) {
@@ -305,6 +315,10 @@ public final class ApplicationServices {
     public boolean postgresMode() { return postgresMode; }
     /** Flujos de deuda general y auditoría separados de los abonos a ventas. */
     public CustomerGeneralDebtWorkflow generalDebt() { return generalDebt; }
+    /** Obligaciones individuales de la composición activa. */
+    public java.util.Optional<CustomerGeneralObligationService> generalObligations() {
+        return java.util.Optional.of(generalObligations);
+    }
     /** Registro de efectivo recibido y egresado, sin sumar facturación como efectivo. */
     public CashWorkflow cash() { return cash; }
     /** Consulta de ventas y recaudos limitada por permisos vigentes de la sesión. */
