@@ -38,10 +38,10 @@ public final class CommercialReportQueryJdbc implements CommercialReportQuery {
                 SELECT seller.id AS seller_id, seller.name AS seller_name,
                        product.id AS product_id, product.name AS product_name,
                        COUNT(DISTINCT sale.id) AS sale_count,
-                       SUM(line.quantity * CASE line.presentation_code
-                               WHEN 'UNIT' THEN 1
-                               WHEN 'HALF_BASKET' THEN line.units_per_basket_snapshot / 2
-                               WHEN 'FULL_BASKET' THEN line.units_per_basket_snapshot
+                       SUM(line.quantity::BIGINT * CASE line.presentation_code
+                               WHEN 'UNIT' THEN 1::BIGINT
+                               WHEN 'HALF_BASKET' THEN line.units_per_basket_snapshot::BIGINT / 2
+                               WHEN 'FULL_BASKET' THEN line.units_per_basket_snapshot::BIGINT
                            END) AS units_sold,
                        SUM(line.unit_price * line.quantity) AS invoiced_total
                 FROM sale sale

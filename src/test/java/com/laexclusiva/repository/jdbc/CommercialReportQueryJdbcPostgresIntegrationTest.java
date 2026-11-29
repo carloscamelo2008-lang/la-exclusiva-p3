@@ -96,6 +96,13 @@ class CommercialReportQueryJdbcPostgresIntegrationTest {
                     LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 2))).isEmpty(),
                     "Un período sin recaudos debe devolver cero filas.");
 
+            transactions.inTransaction(() -> fixture.insertLargeQuantitySale(connections));
+            SalesBySellerProductReportRow largeTotal = query.salesBySellerAndProduct(
+                    new CommercialSalesReportFilter(period, fixture.sellerOne, fixture.productOne)).get(0);
+            assertEquals(3, largeTotal.saleCount());
+            assertEquals(2_400_000_003L, largeTotal.unitsSold(),
+                    "La conversión a BIGINT debe ocurrir antes de multiplicar cantidad por presentación.");
+
             identity = IdentityServices.postgres(connections);
             String password = "Commercial-Reports-PG-Fixture-2026";
             UserAccount worker = new UserAccount(null, "rpt-worker-" + token.toLowerCase(),
@@ -143,7 +150,7 @@ class CommercialReportQueryJdbcPostgresIntegrationTest {
             customerId = "RPT-C-" + token;
             customerPhone = new BigInteger(token, 16).toString();
             saleIds = List.of("RPT-A-" + token, "RPT-B-" + token, "RPT-C-" + token,
-                    "RPT-BEFORE-" + token, "RPT-AFTER-" + token);
+                    "RPT-BEFORE-" + token, "RPT-AFTER-" + token, "RPT-LARGE-" + token);
             cashKeys = List.of("RPT-CASH-" + token + "-A1", "RPT-CASH-" + token + "-A2",
                     "RPT-CASH-" + token + "-B1", "RPT-CASH-" + token + "-C1",
                     "RPT-CASH-" + token + "-BEFORE", "RPT-CASH-" + token + "-AFTER");
@@ -211,6 +218,12 @@ class CommercialReportQueryJdbcPostgresIntegrationTest {
                 delete(provider, "seller", "id", List.of(sellerOne, sellerTwo));
                 return null;
             });
+        }
+
+        private void insertLargeQuantitySale(JdbcConnectionProvider provider) {
+            LocalDateTime createdAt = LocalDateTime.of(2030, 1, 10, 18, 0);
+            insertSale(provider, saleIds.get(5), createdAt, sellerOne, null);
+            insertLine(provider, saleIds.get(5), productOne, "FULL_BASKET", 100_000_000, 24, "1.00");
         }
 
         private static void insertSale(JdbcConnectionProvider provider, String id, LocalDateTime createdAt,
