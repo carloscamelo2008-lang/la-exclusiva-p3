@@ -1,6 +1,6 @@
 # Transformación comercial: estado y decisiones pendientes
 
-**Corte de trabajo:** 28 de noviembre de 2026. PR #31 abierto contra `develop`; no fusionado.
+**Corte de trabajo:** 29 de noviembre de 2026. El PR #31 fue integrado en `develop` mediante `8dfe3d380cf0bcf4973e693785fd059b7af9642e`. La siguiente ampliación de reportes está en revisión como PR #33.
 
 ## Cambios implementados en esta rama
 
@@ -12,7 +12,7 @@
 - El catálogo permite elegir una fotografía PNG/JPEG, valida tipo, decodificación, tamaño y dimensiones, la guarda por SHA-256 fuera de PostgreSQL y persiste solo una referencia. V114 añade la columna opcional con restricción SQL. La vista previa está disponible en inventario y ventas y muestra un estado alternativo cuando falta el archivo.
 - El grupo de envase retornable permite escoger una opción existente o escribir una nueva.
 
-La aplicación no carga ni importa datos reales del negocio. V113/V114 se validaron únicamente en clústeres PostgreSQL temporales y aislados. La integración con el instalador y `PostgresStartupVerifier` de Jesús se completó en la rama del PR #31; su activación automática al iniciar sigue asignada al siguiente trabajo de Jesús.
+La aplicación no carga ni importa datos reales del negocio. V113/V114 se validaron únicamente en clústeres PostgreSQL temporales y aislados. La integración con el instalador y `PostgresStartupVerifier` de Jesús se completó en la rama del PR #31 y quedó incorporada al merge indicado arriba; cualquier nueva activación o cambio de arranque pertenece al trabajo coordinado con Jesús.
 
 ## Alcance aún pendiente antes de afirmar que el sistema es comercialmente completo
 
@@ -163,3 +163,18 @@ Los nueve commits anteriores y las cuatro correcciones descritas permanecen en e
   122/122 pruebas reales, incluidas 3/3 pruebas del smoke comercial con permisos por columna y
   persistencia de la referencia de foto. Los cuatro checks (PR y push) terminaron en éxito. Las
   bases de laboratorio fueron efímeras y se destruyeron; no se usaron bases persistentes.
+
+## PR #33 — Reportes comerciales de solo lectura (2026-11-29)
+
+La rama `feature/commercial-reports`, creada desde `develop` en `8dfe3d3`, agrega un puerto de consulta de reportes, adaptadores en memoria/JDBC y una composición compartida desde `ApplicationServices`. No se agregan tablas, migraciones, pantallas ni escrituras comerciales.
+
+- **Ventas/facturación:** filtra por período, vendedor asociado (`sale.seller_id`) y producto. Agrupa por vendedor y producto; suma `sale_line.unit_price * quantity` con el precio histórico y calcula unidades equivalentes usando `units_per_basket_snapshot`. El conteo usa ventas distintas. La consulta no une pagos, evitando multiplicar importes por el número de líneas/pagos.
+- **Recaudos:** agrupa por fecha local de `cash_movement.occurred_at`, incluyendo solo ingresos de pago inicial y abono de ventas (`SALE_INITIAL_PAYMENT`/`SALE_INSTALLMENT` y sus fuentes). No une ventas, líneas ni pagos. Por eso recaudo efectivo permanece separado del valor facturado; pagos de deuda general e ingresos manuales no se presentan como recaudos de ventas.
+- **Fechas:** el período recibe fechas inicial y final inclusivas y consulta límites `[inicio, día posterior)`. Las columnas son `TIMESTAMP WITHOUT TIME ZONE`; el contrato interpreta esos límites como hora local `America/Bogota`, sin convertirlos a UTC. Los escritores existentes usan hora local del proceso, por lo cual el entorno comercial debe mantener zona Bogotá para alinear las marcas históricas.
+- **Autorización:** se usa `CommercialReportingService` con la autoridad de sesiones de la composición. El trabajador queda restringido al `seller_id` de su identidad vigente y no puede consultar recaudos de caja con sus permisos actuales; la consulta de recaudos exige `VIEW_CASH`. La integración visual queda fuera de este PR.
+- **Semántica histórica:** el esquema actual no contiene estado de anulación, reversión de venta ni flujo de devoluciones. Se incluyen las ventas persistidas con líneas; no se inventa un descuento de devoluciones ni se infiere que ajustes manuales de inventario/caja reviertan una venta. Los nombres de vendedor/producto reflejan etiquetas actuales, no snapshots históricos; IDs y precios de línea son los datos estables disponibles.
+- **Límite financiero:** no se calcula costo ni utilidad. Las compras existentes no proporcionan al reporte un costo histórico confiable por unidad vendida/lote. Tampoco se atribuyen los movimientos manuales o deuda general a ventas.
+- **Validación local:** Microsoft JDK 17.0.18, Maven 3.10.0. Suite dirigida: 29 pruebas contabilizadas, 28 aprobadas, 0 fallidas, 0 errores y 1 PostgreSQL omitida por no habilitar el laboratorio. `mvn clean verify`: BUILD SUCCESS, 947 pruebas, 875 aprobadas, 0 fallidas, 0 errores y 72 omitidas. Las omisiones son optativas y requieren laboratorio PostgreSQL; no se cuentan como aprobadas.
+- **PostgreSQL:** se añadió `CommercialReportQueryJdbcPostgresIntegrationTest` al laboratorio efímero de CI, con fixtures identificados al azar y limpieza solo por IDs/claves propios. Comprueba filtros, límites de período, ausencia de multiplicación entre líneas/pagos, facturación `$590.00`, recaudos `$450.00`, período vacío y alcance/denegaciones de trabajador. El laboratorio usa PostgreSQL 18 y Java 17 con imágenes por digest; no ejecuta migraciones nuevas ni accede a bases locales/comerciales. La prueba real está pendiente de ejecutarse en los checks del PR #33 y no se declara aprobada localmente.
+- **Cambios coordinados:** no se editaron migraciones, FXML, controladores visuales ni contratos de navegación. Jesús no requiere cambios a `sale.id` ni al arranque. Daniel puede integrar posteriormente el servicio/contrato de reportes en una pantalla sin cambiar filtros, semántica ni controles existentes.
+- **Commits iniciales:** `a5fbeb3` (puerto, modelos, servicio autorizado y adaptadores; pruebas unitarias) y `3d6d485` (integración PostgreSQL al laboratorio efímero y regresión del plan CI). PR #33 queda pendiente de validar sus checks; no se fusiona.
