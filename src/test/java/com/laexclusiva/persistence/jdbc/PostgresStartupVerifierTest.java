@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 class PostgresStartupVerifierTest {
     static final Map<String, Set<String>> MINIMUM_GRANTS = Map.ofEntries(
             Map.entry("schema_migration", Set.of("SELECT")),
+            Map.entry("customer_general_obligation", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("customer", Set.of("SELECT", "INSERT", "UPDATE", "DELETE")),
             Map.entry("user_account", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("seller", Set.of("SELECT", "INSERT", "UPDATE")),
@@ -78,6 +79,13 @@ class PostgresStartupVerifierTest {
     void rejectsSchemaWithoutV114EvenIfV113IsApplied() {
         Fixture fixture = new Fixture();
         fixture.v114Applied = false;
+        assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
+    }
+
+    @Test
+    void rejectsSchemaWithoutV115() {
+        Fixture fixture = new Fixture();
+        fixture.v115Applied = false;
         assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
     }
 
@@ -170,6 +178,7 @@ class PostgresStartupVerifierTest {
         private boolean valid = true;
         private boolean v113Applied = true;
         private boolean v114Applied = true;
+        private boolean v115Applied = true;
         private boolean historyReadable = true;
 
         private Fixture() {
@@ -177,6 +186,8 @@ class PostgresStartupVerifierTest {
                 columns.put(table, new LinkedHashSet<>(Set.of("id")));
             }
             columns.get("schema_migration").add("version");
+            columns.get("customer_general_obligation").addAll(Set.of("pending_amount", "status"));
+            columns.get("customer_general_debt_movement").add("obligation_id");
             columns.get("seller").add("active");
             columns.get("customer").add("legacy_credit_limit");
             columns.get("beer_product").add("image_filename");
@@ -224,7 +235,7 @@ class PostgresStartupVerifierTest {
                     if (!historyReadable) {
                         throw new SQLException("Detalle interno", "42501");
                     }
-                    yield rows(new Object[][]{{v113Applied && v114Applied}});
+                    yield rows(new Object[][]{{v113Applied && v114Applied && v115Applied}});
                 }
                 default -> throw new AssertionError(method);
             });

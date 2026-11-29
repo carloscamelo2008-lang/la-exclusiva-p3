@@ -138,7 +138,7 @@ class PostgresStartupVerifierIntegrationTest {
     }
 
     @Test
-    void acceptsNonSuperuserWithExactMinimumGrantsThroughV114() throws SQLException {
+    void acceptsNonSuperuserWithExactMinimumGrantsThroughV115() throws SQLException {
         DatabaseConfig config = testConfig();
         try (Connection connection = new JdbcConnectionProvider(config).openConnection()) {
             useApplicationRole(connection, true);
@@ -219,6 +219,7 @@ class PostgresStartupVerifierIntegrationTest {
         expected.put("V112", "V112__audit_actors_and_payment_methods.sql");
         expected.put("V113", "V113__retire_customer_credit_limit.sql");
         expected.put("V114", "V114__product_image_reference.sql");
+        expected.put("V115", "V115__individual_general_obligations.sql");
         Map<String, String> installed = new LinkedHashMap<>();
         try (var statement = connection.createStatement();
              var rows = statement.executeQuery("SELECT version, script_name FROM public.schema_migration")) {
@@ -227,7 +228,7 @@ class PostgresStartupVerifierIntegrationTest {
                 assertNull(previous, "El instalador registró una migración duplicada.");
             }
         }
-        assertEquals(expected, installed, "El instalador debe registrar exactamente las 18 versiones.");
+        assertEquals(expected, installed, "El instalador debe registrar exactamente las 19 versiones.");
     }
 
     private static void assertDeniedMutation(java.sql.Statement statement, String sql) throws SQLException {

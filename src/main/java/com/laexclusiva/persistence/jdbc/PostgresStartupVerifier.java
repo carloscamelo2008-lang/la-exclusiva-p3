@@ -10,7 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Comprueba el contrato PostgreSQL del esquema comercial V114 sin modificar la base.
+ * Comprueba el contrato PostgreSQL del esquema comercial V115 sin modificar la base.
  * El PR 1 entrega este verificador explícito. Su uso obligatorio en el arranque
  * queda para el PR 2 (feature/jesus-commercial-startup).
  */
@@ -22,14 +22,16 @@ public final class PostgresStartupVerifier {
     private static final List<String> REQUIRED_COLUMNS = List.of(
             "seller.active", "customer.legacy_credit_limit", "beer_product.image_filename",
             "sale_payment.received_by_user_id", "customer_general_debt_movement.received_by_user_id",
-            "stock_movement.actor_user_id", "sale.id", "schema_migration.version");
+            "customer_general_debt_movement.obligation_id", "customer_general_obligation.pending_amount",
+            "customer_general_obligation.status", "stock_movement.actor_user_id", "sale.id", "schema_migration.version");
 
     private static Map<String, List<String>> requiredPrivileges() {
         Map<String, List<String>> privileges = new LinkedHashMap<>();
         privileges.put("schema_migration", List.of("SELECT"));
         privileges.put("customer", TABLE_PRIVILEGES);
         for (String table : List.of("user_account", "seller", "product_price", "inventory_item", "supplier",
-                "purchase_order", "purchase_order_line", "customer_collection_profile", "customer_collection_reminder")) {
+                "purchase_order", "purchase_order_line", "customer_general_obligation",
+                "customer_collection_profile", "customer_collection_reminder")) {
             privileges.put(table, List.of("SELECT", "INSERT", "UPDATE"));
         }
         for (String table : List.of("stock_movement", "sale_line", "sale_payment",
@@ -148,9 +150,10 @@ public final class PostgresStartupVerifier {
             try (var rows = statement.executeQuery("""
                     SELECT EXISTS (SELECT FROM public.schema_migration WHERE version = 'V113')
                        AND EXISTS (SELECT FROM public.schema_migration WHERE version = 'V114')
+                       AND EXISTS (SELECT FROM public.schema_migration WHERE version = 'V115')
                     """)) {
                 if (!rows.next() || !rows.getBoolean(1)) {
-                    throw incompatible("Se requieren las migraciones V113 y V114 registradas.");
+                    throw incompatible("Se requieren las migraciones V113, V114 y V115 registradas.");
                 }
             }
         } catch (SQLException failure) {

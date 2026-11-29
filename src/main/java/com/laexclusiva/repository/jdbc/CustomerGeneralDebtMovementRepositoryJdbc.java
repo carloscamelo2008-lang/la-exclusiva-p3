@@ -2,6 +2,7 @@ package com.laexclusiva.repository.jdbc;
 
 import com.laexclusiva.model.GeneralDebtMovement;
 import com.laexclusiva.model.GeneralDebtMovementType;
+import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.persistence.jdbc.JdbcConnectionProvider;
 import com.laexclusiva.persistence.jdbc.JdbcTransactionManager;
 import com.laexclusiva.repository.CustomerGeneralDebtMovementRepository;
@@ -16,6 +17,13 @@ import java.util.Optional;
 /** Adaptador JDBC del libro histórico de operaciones que afectan exclusivamente la deuda general. */
 public final class CustomerGeneralDebtMovementRepositoryJdbc
         implements CustomerGeneralDebtMovementRepository {
+    private static final String SELECT_MOVEMENTS = """
+            SELECT id, customer_id, movement_type, amount, occurred_at, category, description,
+                   idempotency_key, request_fingerprint, received_by_user_id, obligation_id,
+                   (SELECT c.payment_method FROM cash_movement c
+                    WHERE c.idempotency_key = 'GENERAL-DEBT-PAYMENT:' || m.idempotency_key) AS payment_method
+            FROM customer_general_debt_movement m
+            """;
     private final JdbcConnectionProvider connections;
     private final JdbcTransactionManager transactions;
 
@@ -33,11 +41,7 @@ public final class CustomerGeneralDebtMovementRepositoryJdbc
     public Optional<RequestRecord> findByIdempotencyKey(String key) {
         requireKey(key);
         return connections.withConnection(connection -> {
-            String sql = """
-                    SELECT id, customer_id, movement_type, amount, occurred_at, category, description,
-                           idempotency_key, request_fingerprint, received_by_user_id
-                    FROM customer_general_debt_movement WHERE idempotency_key = ?
-                    """;
+            String sql = SELECT_MOVEMENTS + " WHERE idempotency_key = ?";
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setString(1, key);
                 try (ResultSet rows = statement.executeQuery()) {
@@ -55,10 +59,10 @@ public final class CustomerGeneralDebtMovementRepositoryJdbc
             String sql = """
                     INSERT INTO customer_general_debt_movement
                         (customer_id, movement_type, amount, occurred_at, category, description,
-                         idempotency_key, request_fingerprint, received_by_user_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         idempotency_key, request_fingerprint, received_by_user_id, obligation_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (idempotency_key) DO NOTHING
-                    RETURNING id
+                    RETURNING id, occurred_at
                     """;
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setString(1, movement.customerId());
@@ -70,11 +74,13 @@ public final class CustomerGeneralDebtMovementRepositoryJdbc
                 statement.setString(7, movement.idempotencyKey());
                 statement.setString(8, fingerprint);
                 statement.setObject(9, movement.receivedByUserId(), java.sql.Types.BIGINT);
+                statement.setObject(10, movement.obligationId(), java.sql.Types.BIGINT);
                 try (ResultSet rows = statement.executeQuery()) {
                     if (rows.next()) {
                         return new SaveResult(new GeneralDebtMovement(rows.getLong("id"), movement.customerId(),
-                                movement.type(), movement.amount(), movement.occurredAt(), movement.category(),
-                                movement.description(), movement.idempotencyKey(), movement.receivedByUserId()), true);
+                                movement.type(), movement.amount(), rows.getObject("occurred_at", LocalDateTime.class),
+                                movement.category(), movement.description(), movement.idempotencyKey(),
+                                movement.receivedByUserId(), movement.paymentMethod(), movement.obligationId()), true);
                     }
                 }
             }
@@ -92,11 +98,7 @@ public final class CustomerGeneralDebtMovementRepositoryJdbc
         if (from != null && through != null && from.isAfter(through)) {
             throw new IllegalArgumentException("La fecha inicial no puede ser posterior a la fecha final.");
         }
-        StringBuilder sql = new StringBuilder("""
-                SELECT id, customer_id, movement_type, amount, occurred_at, category, description,
-                       idempotency_key, request_fingerprint, received_by_user_id
-                FROM customer_general_debt_movement WHERE TRUE
-                """);
+        StringBuilder sql = new StringBuilder(SELECT_MOVEMENTS).append(" WHERE TRUE");
         List<Object> parameters = new ArrayList<>();
         if (customerId != null) { sql.append(" AND customer_id = ?"); parameters.add(customerId); }
         if (from != null) { sql.append(" AND occurred_at >= ?"); parameters.add(from.atStartOfDay()); }
@@ -118,10 +120,30 @@ public final class CustomerGeneralDebtMovementRepositoryJdbc
     }
 
     private static GeneralDebtMovement map(ResultSet rows) throws java.sql.SQLException {
+        String paymentMethod = rows.getString("payment_method");
         return new GeneralDebtMovement(rows.getLong("id"), rows.getString("customer_id"),
                 GeneralDebtMovementType.valueOf(rows.getString("movement_type")),
                 rows.getBigDecimal("amount"), rows.getObject("occurred_at", LocalDateTime.class),
-                rows.getString("category"), rows.getString("description"), rows.getString("idempotency_key"), rows.getObject("received_by_user_id", Long.class));
+                rows.getString("category"), rows.getString("description"), rows.getString("idempotency_key"),
+                rows.getObject("received_by_user_id", Long.class),
+                paymentMethod == null ? null : PaymentMethod.valueOf(paymentMethod),
+                rows.getObject("obligation_id", Long.class));
+    }
+
+    @Override
+    public java.math.BigDecimal individualPending(String customerId) {
+        return connections.withConnection(connection -> {
+            try (var statement = connection.prepareStatement("""
+                    SELECT COALESCE(SUM(pending_amount), 0)
+                    FROM public.customer_general_obligation WHERE customer_id = ?
+                    """)) {
+                statement.setString(1, customerId);
+                try (var rows = statement.executeQuery()) {
+                    rows.next();
+                    return rows.getBigDecimal(1);
+                }
+            }
+        });
     }
 
     private static void validate(GeneralDebtMovement movement, String fingerprint) {

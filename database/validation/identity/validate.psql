@@ -113,6 +113,7 @@ INSERT INTO beer_product (id, name, volume_ml, units_per_basket, container_type,
 VALUES ('IV_PRODUCT_IMAGE', 'Producto ficticio de laboratorio', 330, 24, 'NON_RETURNABLE_CAN', NULL);
 \ir ../../migrations/V113__retire_customer_credit_limit.sql
 \ir ../../migrations/V114__product_image_reference.sql
+\ir ../../migrations/V115__individual_general_obligations.sql
 DO $product_image_constraint$
 DECLARE
     constraint_name TEXT;
