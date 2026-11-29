@@ -14,6 +14,7 @@ import com.laexclusiva.persistence.jdbc.JdbcTransactionManager;
 import com.laexclusiva.repository.IdempotentSalePaymentAppender;
 import com.laexclusiva.repository.IdempotentSaleRepository;
 import com.laexclusiva.repository.SaleRepository;
+import com.laexclusiva.time.BusinessTime;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Connection;
@@ -62,7 +63,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
      */
     public SaleRepositoryJdbc(JdbcConnectionProvider connectionProvider,
                               JdbcTransactionManager transactionManager) {
-        this(connectionProvider, transactionManager, Clock.systemDefaultZone());
+        this(connectionProvider, transactionManager, BusinessTime.systemClock());
     }
 
     /**
@@ -220,7 +221,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
             if (normalizedAmount.compareTo(balance) > 0) {
                 throw new IllegalArgumentException("El abono supera el saldo pendiente de la venta.");
             }
-            SalePayment payment = new SalePayment(normalizedAmount, normalize(LocalDateTime.now(clock)), receiverId);
+            SalePayment payment = new SalePayment(normalizedAmount, normalize(BusinessTime.now(clock)), receiverId);
             insertPayment(connection, saleId, payment, idempotencyKey);
             return new AppendResult(payment, true);
         }));

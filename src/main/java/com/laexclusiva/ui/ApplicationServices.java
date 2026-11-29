@@ -12,6 +12,8 @@ import com.laexclusiva.repository.CustomerCollectionRepository;
 import com.laexclusiva.persistence.jdbc.ProductRepositoryJdbc;
 import com.laexclusiva.persistence.jdbc.StockMovementRepositoryJdbc;
 import com.laexclusiva.repository.CustomerDebtQuery;
+import com.laexclusiva.repository.CommercialReportQuery;
+import com.laexclusiva.repository.InMemoryCommercialReportQuery;
 import com.laexclusiva.repository.CustomerRepository;
 import com.laexclusiva.repository.InMemoryInventoryRepository;
 import com.laexclusiva.repository.InMemoryProductRepository;
@@ -27,6 +29,7 @@ import com.laexclusiva.repository.SellerRepositoryInterface;
 import com.laexclusiva.repository.StockMovementRepository;
 import com.laexclusiva.repository.jdbc.CustomerBalanceAdjusterJdbc;
 import com.laexclusiva.repository.jdbc.CustomerDebtQueryJdbc;
+import com.laexclusiva.repository.jdbc.CommercialReportQueryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerGeneralDebtMovementRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.CashMovementRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerRepositoryJdbc;
@@ -45,6 +48,7 @@ import com.laexclusiva.service.CustomerGeneralDebtWorkflowJdbc;
 import com.laexclusiva.service.InMemoryCustomerGeneralDebtWorkflow;
 import com.laexclusiva.service.CashWorkflow;
 import com.laexclusiva.service.CashWorkflowJdbc;
+import com.laexclusiva.service.CommercialReportingService;
 import com.laexclusiva.service.InMemoryCashWorkflow;
 import com.laexclusiva.service.InMemorySalesWorkflow;
 import com.laexclusiva.service.InventoryService;
@@ -55,6 +59,7 @@ import com.laexclusiva.service.PurchasesModuleFactory.Services;
 import com.laexclusiva.service.SaleService;
 import com.laexclusiva.service.SalesWorkflow;
 import com.laexclusiva.service.SellerService;
+import com.laexclusiva.time.BusinessTime;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.time.Clock;
@@ -79,6 +84,7 @@ public final class ApplicationServices {
     private final boolean postgresMode;
     private final CustomerGeneralDebtWorkflow generalDebt;
     private final CashWorkflow cash;
+    private final CommercialReportingService commercialReporting;
     private final IdentityServices identity;
     private final Services purchases;
     private final CollectionAssistantService collections;
@@ -88,6 +94,7 @@ public final class ApplicationServices {
                                 InventoryService inventory, SalesWorkflow sales,
                                 CustomerDebtQuery debtQuery, boolean postgresMode,
                                 CustomerGeneralDebtWorkflow generalDebt, CashWorkflow cash,
+                                CommercialReportingService commercialReporting,
                                 IdentityServices identity, Services purchases,
                                 CollectionAssistantService collections,
                                 AdministrativeAuditService administrativeAudit) {
@@ -100,6 +107,7 @@ public final class ApplicationServices {
         this.postgresMode = postgresMode;
         this.generalDebt = generalDebt;
         this.cash = cash;
+        this.commercialReporting = commercialReporting;
         this.identity = identity;
         this.purchases = purchases;
         this.collections = collections;
@@ -153,6 +161,7 @@ public final class ApplicationServices {
     }
 
     private static ApplicationServices inMemory(Map<String, String> environment) {
+        Clock businessClock = BusinessTime.systemClock();
         SellerRepositoryInterface sellerRepository = new SellerRepository();
         SellerService sellers = new SellerService(sellerRepository);
         InMemoryAdministrativeAuditRepository auditRepository = new InMemoryAdministrativeAuditRepository();
@@ -175,11 +184,15 @@ public final class ApplicationServices {
         CustomerService customers = new CustomerService(customerRepository);
         ProductService products = new ProductService(productRepository);
         InventoryService inventory = new InventoryService(products, inventoryRepository, movements);
-        SaleService saleService = new SaleService(saleRepository, products, inventory, customers, sellers).requireAuthenticatedSales();
+        SaleService saleService = new SaleService(saleRepository, products, inventory, customers, sellers,
+                businessClock).requireAuthenticatedSales();
         SalesWorkflow sales = new InMemorySalesWorkflow(saleService, customers);
         var generalDebt = new InMemoryCustomerGeneralDebtWorkflow(customers, sales);
         generalDebtReference.set(generalDebt);
         CashWorkflow cash = new InMemoryCashWorkflow(sales, generalDebt);
+        CommercialReportingService commercialReporting = new CommercialReportingService(
+                new InMemoryCommercialReportQuery(sales, cash, sellerRepository, productRepository),
+                identity.authorization());
         Services purchases = PurchasesModuleFactory.inMemory(products, inventoryRepository, movements,
                 identity.authorization(), identity.users());
         AdministrativeAuditService auditService = new AdministrativeAuditService(auditRepository, identity.authorization());
@@ -190,10 +203,11 @@ public final class ApplicationServices {
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_OWNER_CONFIRMED"),
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_VERIFIED_BY_ADMIN"));
         return new ApplicationServices(customers, sellers, products, inventory, sales, null, false,
-                generalDebt, cash, identity, purchases, collections, auditService);
+                generalDebt, cash, commercialReporting, identity, purchases, collections, auditService);
     }
 
     private static ApplicationServices postgres(DatabaseConfig config, Map<String, String> environment) {
+        Clock businessClock = BusinessTime.systemClock();
         JdbcConnectionProvider provider = new JdbcConnectionProvider(config);
         JdbcTransactionManager transactions = new JdbcTransactionManager(provider);
         CustomerRepositoryJdbc customerRepository = new CustomerRepositoryJdbc(provider);
@@ -204,7 +218,7 @@ public final class ApplicationServices {
         ProductRepositoryJdbc productRepository = new ProductRepositoryJdbc(provider, transactions);
         InventoryRepositoryJdbc inventoryRepository = new InventoryRepositoryJdbc(provider, transactions);
         StockMovementRepositoryJdbc movementRepository = new StockMovementRepositoryJdbc(provider);
-        SaleRepositoryJdbc saleRepository = new SaleRepositoryJdbc(provider, transactions);
+        SaleRepositoryJdbc saleRepository = new SaleRepositoryJdbc(provider, transactions, businessClock);
         CustomerDebtQuery debtQuery = new CustomerDebtQueryJdbc(provider);
         CustomerBalanceAdjusterJdbc customerBalances = new CustomerBalanceAdjusterJdbc(provider);
         InventoryStockAdjusterJdbc inventoryAdjuster = new InventoryStockAdjusterJdbc(provider);
@@ -218,10 +232,12 @@ public final class ApplicationServices {
                 movementRepository, inventoryAdjuster, transactions);
         SalesWorkflow sales = new JdbcSalesWorkflow(productRepository, customerRepository, sellerRepository,
                 saleRepository, saleRepository, debtQuery, customerBalances, inventoryAdjuster,
-                movementRepository, transactions, cashRepository).requireAuthenticatedSales();
+                movementRepository, transactions, cashRepository, businessClock).requireAuthenticatedSales();
         CustomerGeneralDebtWorkflow generalDebt = new CustomerGeneralDebtWorkflowJdbc(customerRepository,
                 debtQuery, customerBalances, generalDebtRepository, cashRepository, transactions);
         CashWorkflow cash = new CashWorkflowJdbc(cashRepository, transactions);
+        CommercialReportingService commercialReporting = new CommercialReportingService(
+                new CommercialReportQueryJdbc(provider, transactions), identity.authorization());
         CustomerCollectionRepository collectionRepository = new CustomerCollectionRepositoryJdbc(provider, transactions);
         AdministrativeAuditService auditService = new AdministrativeAuditService(auditRepository,
                 identity.authorization());
@@ -234,7 +250,7 @@ public final class ApplicationServices {
         Services purchases = PurchasesModuleFactory.postgres(provider, identity.authorization(), identity.users(),
                 products, transactions, inventoryAdjuster, movementRepository);
         return new ApplicationServices(customers, sellers, products, inventory, sales, debtQuery, true,
-                generalDebt, cash, identity, purchases, collections, auditService);
+                generalDebt, cash, commercialReporting, identity, purchases, collections, auditService);
     }
 
     private static ColombiaContactWindow contactWindow(Map<String, String> environment) {
@@ -291,6 +307,8 @@ public final class ApplicationServices {
     public CustomerGeneralDebtWorkflow generalDebt() { return generalDebt; }
     /** Registro de efectivo recibido y egresado, sin sumar facturación como efectivo. */
     public CashWorkflow cash() { return cash; }
+    /** Consulta de ventas y recaudos limitada por permisos vigentes de la sesión. */
+    public CommercialReportingService commercialReporting() { return commercialReporting; }
     /** Identidad, autenticación, autorización y administración compartidas por la aplicación. */
     public IdentityServices identity() { return identity; }
     /** Autorizador vinculado al emisor de sesiones de esta composición. */
