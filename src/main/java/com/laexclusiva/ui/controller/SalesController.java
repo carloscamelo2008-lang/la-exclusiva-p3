@@ -45,6 +45,11 @@ public class SalesController {
     @FXML private ComboBox<SalePresentation> presentationCombo;
     @FXML private TextField quantityField;
     @FXML private ComboBox<Seller> sellerCombo;
+    @FXML private javafx.scene.layout.VBox sellerSelectionPane;
+    @FXML private Label authenticatedUserLabel;
+    @FXML private Label authenticatedRoleLabel;
+    @FXML private Label assignedSellerLabel;
+    @FXML private Label sellerNoticeLabel;
     @FXML private ComboBox<Customer> customerCombo;
     @FXML private TextField initialPaymentField;
     @FXML private ComboBox<PaymentMethod> initialPaymentMethodCombo;
@@ -60,6 +65,12 @@ public class SalesController {
     @FXML private TableColumn<Sale, BigDecimal> historyTotalColumn;
     @FXML private TableColumn<Sale, BigDecimal> historyBalanceColumn;
     @FXML private Label totalLabel;
+    @FXML private javafx.scene.control.Button registerSaleButton;
+    @FXML private Label initialPaymentSummaryLabel;
+    @FXML private Label creditBalanceSummaryLabel;
+    @FXML private Label customerSummaryLabel;
+    @FXML private Label paymentMethodSummaryLabel;
+    @FXML private Label confirmationNoticeLabel;
     @FXML private Label messageLabel;
     @FXML private Label saleOperationKeyLabel;
 
@@ -107,7 +118,7 @@ public class SalesController {
         customerCombo.setConverter(converter(Customer::getName));
         cartProductColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().product().getName()));
         cartPresentationColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                cell.getValue().request().presentation().code()));
+                presentationName(cell.getValue().request().presentation())));
         cartQuantityColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().request().quantity()));
         cartPriceColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().line().getUnitPrice()));
         cartSubtotalColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().line().getSubtotal()));
@@ -116,6 +127,15 @@ public class SalesController {
                 cell.getValue().getCustomer() == null ? "Contado" : cell.getValue().getCustomer().getName()));
         historyTotalColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().calculateTotal()));
         historyBalanceColumn.setCellValueFactory(cell -> new ReadOnlyObjectWrapper<>(cell.getValue().calculateBalance()));
+        cartTable.getItems().addListener((javafx.collections.ListChangeListener<CartLine>) change -> refreshTotal());
+        initialPaymentField.textProperty().addListener((observable, previous, current) -> refreshConfirmation());
+        customerCombo.valueProperty().addListener((observable, previous, current) -> refreshConfirmation());
+        initialPaymentMethodCombo.valueProperty().addListener((observable, previous, current) -> refreshConfirmation());
+        sellerCombo.valueProperty().addListener((observable, previous, current) -> refreshConfirmation());
+        registerSaleButton.focusedProperty().addListener((observable, previous, focused) -> {
+            if (focused) refreshConfirmation();
+        });
+        registerSaleButton.setDisable(true);
     }
 
     private void showProductImage(BeerProduct product) {
@@ -166,6 +186,13 @@ public class SalesController {
         requirePermission(Permission.VIEW_INVENTORY, "No tiene permiso para consultar inventario.");
         requirePermission(Permission.VIEW_CUSTOMER, "No tiene permiso para consultar clientes.");
         var principal = authorizationService.currentPrincipal(session);
+        // El alias solo se presenta; identidad, rol y permisos proceden del principal revalidado.
+        authenticatedUserLabel.setText(session.getUserAccount().getUsername() + " · ID " + principal.userId());
+        authenticatedRoleLabel.setText(principal.role() == UserRole.ADMINISTRATOR ? "Administrador" : "Trabajador");
+        sellerCombo.getItems().clear();
+        sellerCombo.setValue(null);
+        assignedSellerLabel.setText("Sin vendedor asignado");
+        sellerNoticeLabel.setText("");
         productCombo.getItems().setAll(authorizationService.execute(session, Permission.VIEW_CATALOG,
                 products::listAll));
         productCombo.setConverter(converter(product -> product + " · "
@@ -174,13 +201,32 @@ public class SalesController {
         customerCombo.getItems().setAll(authorizationService.execute(session, Permission.VIEW_CUSTOMER,
                 customers::getAllCustomers));
         boolean canViewSellers = authorizationService.hasPermission(session, Permission.VIEW_SELLERS);
+        sellerSelectionPane.setVisible(canViewSellers);
+        sellerSelectionPane.setManaged(canViewSellers);
+        var assigned = principal.sellerId() == null ? java.util.Optional.<Seller>empty()
+                : authorizationService.execute(session, Permission.REGISTER_SALE,
+                    () -> sellers.getSellerById(principal.sellerId()));
+        assigned.ifPresent(seller -> assignedSellerLabel.setText(seller.getName() + " · " + seller.getId()
+                + (seller.isActive() ? "" : " · Inactivo")));
+        if (principal.sellerId() == null) {
+            sellerNoticeLabel.setText(canViewSellers
+                    ? "Su cuenta no tiene vendedor asignado. Seleccione un vendedor activo para esta venta."
+                    : "Su cuenta no tiene vendedor asignado. Solicite la asignación al administrador para registrar ventas.");
+        } else if (assigned.isEmpty()) {
+            sellerNoticeLabel.setText("El vendedor asignado no existe. " + (canViewSellers
+                    ? "Seleccione un vendedor activo para esta venta." : "Solicite al administrador revisar la asignación."));
+        } else if (!assigned.get().isActive()) {
+            sellerNoticeLabel.setText("El vendedor asignado está inactivo. " + (canViewSellers
+                    ? "Seleccione un vendedor activo para esta venta." : "Solicite al administrador revisar la asignación."));
+        }
+        sellerNoticeLabel.setVisible(!sellerNoticeLabel.getText().isBlank());
+        sellerNoticeLabel.setManaged(!sellerNoticeLabel.getText().isBlank());
         if (canViewSellers) {
             sellerCombo.getItems().setAll(authorizationService.execute(session, Permission.VIEW_SELLERS,
                     sellers::getActiveSellers));
             sellerCombo.setDisable(false);
         } else if (principal.sellerId() != null) {
-            authorizationService.execute(session, Permission.REGISTER_SALE,
-                    () -> sellers.getSellerById(principal.sellerId())).filter(Seller::isActive).ifPresent(seller -> {
+            assigned.filter(Seller::isActive).ifPresent(seller -> {
                 sellerCombo.getItems().setAll(seller);
                 sellerCombo.setValue(seller);
             });
@@ -239,6 +285,7 @@ public class SalesController {
         boolean submitted = false;
         boolean retryingUncertainRequest = uncertainSaleFingerprint != null;
         try {
+            refreshConfirmation();
             requirePermission(Permission.REGISTER_SALE, "No tiene permiso para registrar ventas.");
             requirePermission(Permission.VIEW_SALES, "No tiene permiso para consultar las ventas.");
             if (cartTable.getItems().isEmpty()) {
@@ -342,6 +389,49 @@ public class SalesController {
         BigDecimal total = cartTable.getItems().stream().map(line -> line.line().getSubtotal())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         totalLabel.setText("Total: " + money(total));
+        refreshConfirmation();
+    }
+
+    /** Proyección de solo lectura: reutiliza las invariantes y cálculos de Sale, sin guardarla. */
+    private void refreshConfirmation() {
+        boolean validSeller = false;
+        try {
+            validSeller = session != null && sellers != null && authorizationService != null
+                    && authorizationService.hasPermission(session, Permission.REGISTER_SALE)
+                    && authorizationService.hasPermission(session, Permission.VIEW_SALES)
+                    && sellerCombo.getValue() != null && isAuthorizedSeller(sellerCombo.getValue());
+        } catch (RuntimeException unavailable) {
+            // Un fallo de consulta nunca habilita una operación.
+        }
+        registerSaleButton.setDisable(!validSeller);
+        Customer customer = customerCombo.getValue();
+        customerSummaryLabel.setText("Cliente: " + (customer == null ? "Sin seleccionar"
+                : customer.getName() + " · " + customer.getId()));
+        PaymentMethod method = initialPaymentMethodCombo.getValue();
+        paymentMethodSummaryLabel.setText("Medio de pago seleccionado: " + (method == null ? "Sin seleccionar"
+                : switch (method) {
+                    case EFECTIVO -> "Efectivo";
+                    case TRANSFERENCIA -> "Transferencia";
+                    case TARJETA -> "Tarjeta";
+                    case OTRO -> "Otro";
+                }));
+        initialPaymentSummaryLabel.setText("Pago inicial: —");
+        creditBalanceSummaryLabel.setText("Saldo fiado: —");
+        try {
+            if (cartTable.getItems().isEmpty()) throw new IllegalArgumentException("Agregue productos al carrito.");
+            if (!validSeller) throw new IllegalArgumentException("Seleccione un vendedor activo autorizado o revise su asignación.");
+            require(method);
+            var preview = new Sale(java.time.LocalDateTime.now(), sellerCombo.getValue(), customer,
+                    cartTable.getItems().stream().map(CartLine::line).toList(),
+                    new BigDecimal(initialPaymentField.getText().trim()));
+            initialPaymentSummaryLabel.setText("Pago inicial: " + confirmationMoney(preview.calculateTotalPaid()));
+            creditBalanceSummaryLabel.setText("Saldo fiado: " + confirmationMoney(preview.calculateBalance()));
+            confirmationNoticeLabel.setText("");
+        } catch (RuntimeException invalid) {
+            confirmationNoticeLabel.setText("Resumen pendiente: " + safeMessage(invalid));
+        }
+        confirmationNoticeLabel.setVisible(!confirmationNoticeLabel.getText().isBlank());
+        confirmationNoticeLabel.setManaged(!confirmationNoticeLabel.getText().isBlank());
     }
 
     private void refreshSaleOperationKeyLabel() {
@@ -374,6 +464,11 @@ public class SalesController {
         format.setMinimumFractionDigits(2);
         format.setMaximumFractionDigits(2);
         return "$ " + format.format(amount);
+    }
+
+    private static String confirmationMoney(BigDecimal amount) {
+        // No introduce una regla de escala: muestra exactamente lo que admite el modelo existente.
+        return amount.stripTrailingZeros().scale() > 2 ? "$ " + amount + " (valor exacto)" : money(amount);
     }
 
     private static String safeMessage(Throwable failure) {

@@ -162,6 +162,7 @@ class ProductPhotoPresentationTest {
                 assertTrue(combo.getWidth() > 480);
                 assertTrue(combo.getTooltip().getText().contains("250 ml"));
                 assertTrue(combo.getTooltip().getText().contains("POKER_250"));
+                ((ComboBox<?>) f.getNamespace().get("sellerCombo")).getSelectionModel().selectFirst();
                 ((Button) f.getNamespace().get("addLineButton")).fire();
                 root.applyCss(); root.layout();
                 TableView<?> cart = (TableView<?>) f.getNamespace().get("cartTable");

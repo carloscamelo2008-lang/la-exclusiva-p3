@@ -544,7 +544,11 @@ class ControllerReviewRegressionTest {
                     .setValue(SalePresentation.UNIT);
             text(loader, "initialPaymentField").setText(product.priceFor(SalePresentation.UNIT).toPlainString());
             button(loader, "Agregar línea").fire();
-            button(loader, "Registrar venta").fire();
+
+            assertTrue(button(loader, "Registrar venta").isDisabled());
+            // Simula una invocación hostil directa: el controlador debe rechazarla aun sin el botón.
+            Button register = button(loader, "Registrar venta");
+            register.getOnAction().handle(new javafx.event.ActionEvent(register, register));
 
             assertEquals(assigned.getId(), ((Seller) ((ComboBox<?>) loader.getNamespace()
                     .get("sellerCombo")).getItems().get(0)).getId());
