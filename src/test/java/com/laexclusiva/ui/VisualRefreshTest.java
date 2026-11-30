@@ -321,6 +321,11 @@ class VisualRefreshTest {
                             ((TextField) content.lookup("#receiptBaskets")).setText("0");
                             ((TextField) content.lookup("#receiptLoose")).setText("1");
                             ((Button) content.lookup("#addReceiptLineButton")).fire();
+                            Platform.runLater(() -> javafx.stage.Window.getWindows().stream()
+                                    .filter(w -> w.getScene() != null && w.getScene().getRoot() instanceof javafx.scene.control.DialogPane)
+                                    .findFirst().ifPresent(w -> ((javafx.scene.control.Button)
+                                            ((javafx.scene.control.DialogPane) w.getScene().getRoot())
+                                                    .lookupButton(javafx.scene.control.ButtonType.OK)).fire()));
                             ((Button) content.lookup("#receiveButton")).fire();
                             assertEquals(1, services.inventory().availableUnits(product.getId()));
                             assertEquals(1, services.inventory().movementsOf(product.getId()).size());
