@@ -15,7 +15,9 @@ import com.laexclusiva.service.UserAdministrationBoundary;
 import com.laexclusiva.service.UserManagementService;
 import com.laexclusiva.model.UserAccount;
 import com.laexclusiva.model.UserRole;
+import com.laexclusiva.model.AdministrativeAuditEvent;
 import com.laexclusiva.repository.AdministrativeAuditRepository;
+import com.laexclusiva.time.BusinessTime;
 
 /** Compone repositorio, autenticación, autorización y administración para una aplicación. */
 public final class IdentityServices {
@@ -24,13 +26,21 @@ public final class IdentityServices {
     private final AuthorizationService authorization;
     private final UserManagementService userManagement;
     private final UserAdministrationBoundary administrationBoundary;
+    private final AdministrativeAuditRepository initialAdministratorAudit;
 
     private IdentityServices(UserRepository users, UserAdministrationBoundary administrationBoundary,
                              SellerService sellers, AdministrativeAuditRepository audit) {
+        this(users, administrationBoundary, sellers, audit, null);
+    }
+
+    private IdentityServices(UserRepository users, UserAdministrationBoundary administrationBoundary,
+                             SellerService sellers, AdministrativeAuditRepository audit,
+                             AdministrativeAuditRepository initialAdministratorAudit) {
         this.users = users;
         this.authentication = new AuthenticationService(users);
         this.authorization = new AuthorizationService(authentication.sessions());
         this.administrationBoundary = administrationBoundary;
+        this.initialAdministratorAudit = initialAdministratorAudit;
         this.userManagement = new UserManagementService(users, administrationBoundary, authorization,
                 sellers, authentication, audit);
     }
@@ -85,6 +95,17 @@ public final class IdentityServices {
         return users;
     }
 
+    static IdentityServices postgresForCommercial(JdbcConnectionProvider provider, SellerService sellers,
+                                                   AdministrativeAuditRepository audit) {
+        return new IdentityServices(new UserRepositoryJdbc(provider), new JdbcUserAdministrationBoundary(provider),
+                sellers, audit, java.util.Objects.requireNonNull(audit));
+    }
+
+    /** Incluye cuentas desactivadas al determinar si el alta inicial está disponible. */
+    public boolean needsInitialAdministrator() {
+        return !users.hasAccounts();
+    }
+
     /** @return la misma instancia de autenticación durante la vida de la composición */
     public AuthenticationService authentication() {
         return authentication;
@@ -110,11 +131,18 @@ public final class IdentityServices {
      */
     public boolean bootstrapInitialAdministrator(String username, String password) {
         return administrationBoundary.execute(() -> {
-            if (!users.findAll().isEmpty()) return false;
+            if (!needsInitialAdministrator()) return false;
             validateBootstrapUsername(username);
             PasswordPolicy.validate(password);
-            users.save(new UserAccount(null, username.trim(), PasswordHasher.hash(password),
-                    UserRole.ADMINISTRATOR, null));
+            var account = new UserAccount(null, username.trim(), PasswordHasher.hash(password),
+                    UserRole.ADMINISTRATOR, null);
+            users.save(account);
+            if (initialAdministratorAudit != null) {
+                long id = account.getId();
+                initialAdministratorAudit.append(new AdministrativeAuditEvent(0, id,
+                        AdministrativeAuditEvent.Action.USER_CREATED, AdministrativeAuditEvent.TargetType.USER,
+                        Long.toString(id), BusinessTime.now(), AdministrativeAuditEvent.Result.SUCCESS));
+            }
             return true;
         });
     }

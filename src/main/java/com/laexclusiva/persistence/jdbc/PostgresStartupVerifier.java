@@ -11,8 +11,7 @@ import java.util.Set;
 
 /**
  * Comprueba el contrato PostgreSQL del esquema comercial V115 sin modificar la base.
- * El PR 1 entrega este verificador explícito. Su uso obligatorio en el arranque
- * queda para el PR 2 (feature/jesus-commercial-startup).
+ * El arranque comercial lo ejecuta antes de mostrar el login o habilitar el alta inicial.
  */
 public final class PostgresStartupVerifier {
     private static final List<String> TABLE_PRIVILEGES = List.of("SELECT", "INSERT", "UPDATE", "DELETE");

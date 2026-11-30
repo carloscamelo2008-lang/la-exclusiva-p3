@@ -24,6 +24,18 @@ import org.postgresql.util.PSQLException;
  * Devuelve cuentas independientes y nunca incluye hashes ni detalles del servidor en sus errores.
  */
 public final class UserRepositoryJdbc implements UserRepository {
+    @Override
+    public boolean hasAccounts() {
+        return connections.withConnection(connection -> {
+            try (var statement = connection.prepareStatement("SELECT EXISTS (SELECT FROM public.user_account)")) {
+                statement.setQueryTimeout(5);
+                try (var rows = statement.executeQuery()) {
+                    rows.next();
+                    return rows.getBoolean(1);
+                }
+            }
+        });
+    }
     private static final String INSERT_COLUMNS = "id, username, password_hash, role, active, seller_id, created_at";
     private static final String COLUMNS = INSERT_COLUMNS + ", security_version, account_instance_id";
     // Límite defensivo: no repara secuencias atrasadas. Su comportamiento real sigue pendiente de validar.

@@ -26,6 +26,7 @@ AUTHORIZED_BRANCHES = {
     "feature/commercial-transformation": "pr31-commercial",
     "feature/commercial-reports": "pr33-reports",
     "feature/jesus-general-obligations": "pr37-obligations",
+    "feature/jesus-commercial-startup": "pr39-startup",
 }
 event = ENV.get("GITHUB_EVENT_NAME")
 branch = ENV.get("GITHUB_HEAD_REF") if event == "pull_request" else ENV.get("GITHUB_REF_NAME")
@@ -46,10 +47,32 @@ if event == "pull_request":
             or (expected_authorization == "pr30-deployment" and payload["number"] != 30)
             or (expected_authorization == "pr31-commercial" and payload["number"] != 31)
             or (expected_authorization == "pr33-reports" and payload["number"] != 33)
-            or (expected_authorization == "pr37-obligations" and payload["number"] != 37)):
+            or (expected_authorization == "pr37-obligations" and payload["number"] != 37)
+            or (expected_authorization == "pr39-startup" and (payload["number"] != 39
+                or payload["pull_request"]["base"]["ref"] != "develop"
+                or payload["pull_request"]["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]))):
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
+if expected_authorization == "pr39-startup":
+    source_head = ENV.get("LAB_SOURCE_HEAD", "")
+    if (event not in {"pull_request", "workflow_dispatch"}
+            or not re.fullmatch(r"[0-9a-f]{40}", source_head)
+            or (event == "workflow_dispatch" and (
+                ENV.get("GITHUB_REF") != "refs/heads/feature/jesus-commercial-startup"
+                or ENV.get("GITHUB_SHA") != source_head
+                or ENV.get("LAB_PR39_DISPATCH_HEAD") != source_head))):
+        raise SystemExit("El laboratorio comercial requiere el HEAD autorizado del PR 39.")
+    checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if checked_out != source_head:
+        raise SystemExit("El checkout no coincide con el HEAD autorizado del PR 39.")
+    context = subprocess.check_output(["docker", "context", "show"], cwd=ROOT, text=True).strip()
+    endpoint = json.loads(subprocess.check_output(
+        ["docker", "context", "inspect", "default"], cwd=ROOT, text=True))[0]["Endpoints"]["docker"]["Host"]
+    if context != "default" or endpoint != "unix:///var/run/docker.sock":
+        raise SystemExit("El laboratorio requiere el Docker local del runner.")
+    ENV.update(LAB_PR_NUMBER="39", LAB_VERIFIED_HEAD=checked_out,
+               LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
 BASE = Path(ENV["LAB_ROOT"]).resolve()
 if not BASE.is_relative_to(Path(ENV["RUNNER_TEMP"]).resolve()):
     raise SystemExit("LAB_ROOT debe estar dentro del temporal del runner.")
@@ -183,7 +206,7 @@ def java_tests(cycle):
         "missing": sorted(expected_suites - executed), "unexpected": sorted(executed - expected_suites)}
     assert all(totals[key] == 0 for key in ("failures", "errors", "skipped")), totals
     if scenario == "commercial":
-        assert totals["tests"] == 3, "Deben ejecutarse los tres casos del verificador comercial."
+        assert totals["tests"] == 4, "Deben ejecutarse la verificación comercial y el alta inicial."
     assert code == 0 and "BUILD SUCCESS" in output.stdout
     (EVIDENCE / "surefire-reports").rename(EVIDENCE / (cycle + "-surefire"))
     print(cycle + " Java 17: " + json.dumps(totals), flush=True)
@@ -304,7 +327,7 @@ def main():
     save("incomplete-schema.log", psql(["database/validation/identity/incomplete.psql"]).stdout)
     java_tests("incomplete")
     cleanup()
-    if expected_authorization in ("pr30-deployment", "pr31-commercial", "pr37-obligations"):
+    if expected_authorization in ("pr30-deployment", "pr31-commercial", "pr37-obligations", "pr39-startup"):
         start("commercial")
         save("commercial-schema.log", psql(["database/deployment/install.psql"]).stdout)
         java_tests("commercial")
