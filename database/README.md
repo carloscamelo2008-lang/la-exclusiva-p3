@@ -130,10 +130,10 @@ Comprueba también permisos efectivos heredados de `PUBLIC` u otras membresías.
 
 `PostgresStartupVerifier.verify()` valida la conexión, las tablas y columnas
 requeridas para el esquema V115, la presencia explícita de V113, V114 y V115 en
-`schema_migration` y los privilegios requeridos. La activación obligatoria del
-verificador antes de habilitar la sesión corresponde al siguiente PR de Jesús
-(`feature/jesus-commercial-startup`); esta rama lo mantiene como componente
-invocable, sin conectarlo al arranque.
+`schema_migration` y los privilegios requeridos. El arranque comercial lo
+ejecuta en segundo plano antes de habilitar el login o el asistente de alta.
+El asistente solo aparece si `public.user_account` está vacía. El alta y su
+evento de auditoría se confirman en la misma transacción.
 
 El laboratorio de composición de la aplicación instala migraciones sin crear
 `schema_migration`; el escenario comercial separado ejecuta el instalador y

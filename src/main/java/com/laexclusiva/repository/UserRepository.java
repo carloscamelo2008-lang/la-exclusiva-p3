@@ -14,6 +14,7 @@ public interface UserRepository {
     Optional<UserAccount> findById(String id);
     Optional<UserAccount> findByUsername(String username);
     List<UserAccount> findAll();
+    default boolean hasAccounts() { return !findAll().isEmpty(); }
     void update(UserAccount user);
     void delete(String id);
 }

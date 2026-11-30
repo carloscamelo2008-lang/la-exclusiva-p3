@@ -141,3 +141,17 @@
     -fx-background-radius: 8; }
 .portfolio-status { -fx-text-fill: #193b65; -fx-padding: 8; -fx-background-color: #fff6db;
     -fx-background-radius: 6; }
+/* Compras guiadas: presentación de cantidades, sin valores financieros. */
+.purchase-title { -fx-font-size: 23px; -fx-font-weight: bold; -fx-text-fill: #103c79; }
+.purchase-heading { -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #103c79; }
+.purchase-help { -fx-text-fill: #425c7c; }
+.purchase-summary { -fx-background-color: #ffffff; -fx-padding: 12; -fx-background-radius: 8;
+    -fx-border-color: #d8b55b; -fx-border-radius: 8; -fx-text-fill: #193b65; }
+.purchase-message { -fx-text-fill: #193b65; -fx-background-color: #fff6db;
+    -fx-padding: 8; -fx-background-radius: 6; }
+
+/* Lectura clara sin habilitar los controles de escritura. */
+.purchase-editor:disabled .label, .purchase-editor:disabled .table-view { -fx-opacity: 1; }
+.purchase-editor:disabled .text-field:disabled, .purchase-editor:disabled .combo-box:disabled {
+    -fx-opacity: 0.9; -fx-background-color: #edf2f7; -fx-text-fill: #334b65;
+}

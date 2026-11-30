@@ -53,7 +53,7 @@ class PostgresStartupVerifierIntegrationTest {
                             failure.getSQLState());
                 }
                 statement.execute("GRANT CONNECT ON DATABASE la_exclusiva_test TO " + role);
-                grantApplicationPermissions(admin, role, true);
+                grantApplicationPermissions(admin, role, null);
             }
             admin.commit();
             try {
@@ -141,7 +141,7 @@ class PostgresStartupVerifierIntegrationTest {
     void acceptsNonSuperuserWithExactMinimumGrantsThroughV115() throws SQLException {
         DatabaseConfig config = testConfig();
         try (Connection connection = new JdbcConnectionProvider(config).openConnection()) {
-            useApplicationRole(connection, true);
+            useApplicationRole(connection, null);
             assertExactTableGrants(connection);
             try (var statement = connection.createStatement()) {
                 // Comprueba que el permiso de columna basta para el bloqueo usado por el repositorio.
@@ -153,14 +153,19 @@ class PostgresStartupVerifierIntegrationTest {
     }
 
     @Test
-    void rejectsNonSuperuserWithoutInsertOnSalePayment() throws SQLException {
+    void rejectsNonSuperuserWithoutInsertOnPaymentOrAuditTable() throws SQLException {
+        assertMissingInsert("sale_payment");
+        assertMissingInsert("administrative_audit_event");
+    }
+
+    private void assertMissingInsert(String table) throws SQLException {
         DatabaseConfig config = testConfig();
         try (Connection connection = new JdbcConnectionProvider(config).openConnection()) {
-            useApplicationRole(connection, false);
+            useApplicationRole(connection, table);
             var verifier = new PostgresStartupVerifier(new JdbcConnectionProvider(config, () -> connection));
             var failure = assertThrows(PostgresStartupVerifier.VerificationException.class, verifier::verify);
             assertEquals(PostgresStartupVerifier.Failure.INSUFFICIENT_PRIVILEGES, failure.getFailure());
-            assertTrue(failure.getMessage().contains("INSERT sobre public.sale_payment"));
+            assertTrue(failure.getMessage().contains("INSERT sobre public." + table));
         }
     }
 
@@ -172,7 +177,7 @@ class PostgresStartupVerifierIntegrationTest {
         return DatabaseConfig.fromTestEnvironment();
     }
 
-    private static void useApplicationRole(Connection connection, boolean grantPaymentInsert) throws SQLException {
+    private static void useApplicationRole(Connection connection, String tableWithoutInsert) throws SQLException {
         // CREATE ROLE, GRANT y SET LOCAL ROLE se revierten al cerrar sin confirmar.
         connection.setAutoCommit(false);
         assertTestDatabase(connection);
@@ -180,7 +185,7 @@ class PostgresStartupVerifierIntegrationTest {
         try (var statement = connection.createStatement()) {
             statement.execute("CREATE ROLE " + role + " NOLOGIN NOSUPERUSER NOINHERIT NOCREATEDB NOCREATEROLE");
             statement.execute("GRANT " + role + " TO CURRENT_USER");
-            grantApplicationPermissions(connection, role, grantPaymentInsert);
+            grantApplicationPermissions(connection, role, tableWithoutInsert);
             statement.execute("SET LOCAL ROLE " + role);
             try (var rows = statement.executeQuery(
                     "SELECT rolname, rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user")) {
@@ -236,14 +241,14 @@ class PostgresStartupVerifierIntegrationTest {
         assertEquals("42501", denied.getSQLState(), "La matriz mínima debe rechazar: " + sql);
     }
 
-    private static void grantApplicationPermissions(Connection connection, String role, boolean grantPaymentInsert)
+    private static void grantApplicationPermissions(Connection connection, String role, String tableWithoutInsert)
             throws SQLException {
         try (var statement = connection.createStatement()) {
             statement.execute("GRANT USAGE ON SCHEMA public TO " + role);
             for (var entry : PostgresStartupVerifierTest.MINIMUM_GRANTS.entrySet()) {
                 List<String> tablePrivileges = entry.getValue().stream()
                         .filter(privilege -> !privilege.startsWith("UPDATE ("))
-                        .filter(privilege -> grantPaymentInsert || !entry.getKey().equals("sale_payment")
+                        .filter(privilege -> !entry.getKey().equals(tableWithoutInsert)
                                 || !privilege.equals("INSERT"))
                         .toList();
                 if (!tablePrivileges.isEmpty()) {

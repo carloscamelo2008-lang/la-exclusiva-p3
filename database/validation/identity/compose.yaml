@@ -44,6 +44,11 @@ services:
       LAB_SCENARIO: ${LAB_SCENARIO:-identity}
       LAB_SOURCE_BRANCH: ${LAB_SOURCE_BRANCH:-}
       IDENTITY_LAB_AUTHORIZED: ${IDENTITY_LAB_AUTHORIZED:-}
+      LAB_PR_NUMBER: ${LAB_PR_NUMBER:-}
+      LAB_SOURCE_HEAD: ${LAB_SOURCE_HEAD:-}
+      LAB_VERIFIED_HEAD: ${LAB_VERIFIED_HEAD:-}
+      LAB_EVENT: ${LAB_EVENT:-}
+      LAB_REPOSITORY: ${LAB_REPOSITORY:-}
     secrets: [lab_password]
     tmpfs:
       - /workspace

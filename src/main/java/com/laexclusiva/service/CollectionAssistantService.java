@@ -361,6 +361,9 @@ public final class CollectionAssistantService {
     }
 
     private DeliveryResult sendAuthorized(UserSession actor, long reminderId, String confirmationToken) {
+        if (!emailProvider.isEnabled()) {
+            throw new IllegalStateException("La entrega de correo está deshabilitada.");
+        }
         var principal = authorization.currentPrincipal(actor);
         ReviewBinding approved = consumeToken(pendingConfirmations, actor, principal, reminderId, confirmationToken);
         ReviewSnapshot snapshot = transactions.inReadOnlyRepeatableRead(() -> loadReviewSnapshot(reminderId));

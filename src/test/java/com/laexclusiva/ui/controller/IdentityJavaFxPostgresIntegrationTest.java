@@ -85,7 +85,7 @@ class IdentityJavaFxPostgresIntegrationTest {
         Stage firstStage = fx(Stage::new);
         Stage restartedStage = fx(Stage::new);
         try {
-            App firstApplication = new App();
+            App firstApplication = new App(application(config));
             fx(() -> {
                 firstApplication.start(firstStage);
                 return null;
@@ -143,7 +143,7 @@ class IdentityJavaFxPostgresIntegrationTest {
                 return null;
             });
 
-            App restartedApplication = new App();
+            App restartedApplication = new App(application(config));
             fx(() -> {
                 restartedApplication.start(restartedStage);
                 return null;

@@ -1,9 +1,10 @@
 package com.laexclusiva.persistence.jdbc;
 
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
- * Configuración local de PostgreSQL obtenida desde variables de entorno.
+ * Configuración de PostgreSQL obtenida desde variables de entorno.
  * Las credenciales no deben almacenarse en el repositorio ni imprimirse en logs.
  */
 public final class DatabaseConfig {
@@ -14,6 +15,30 @@ public final class DatabaseConfig {
 
     private static final String POSTGRESQL_PREFIX = "jdbc:postgresql://";
     private static final String TEST_DATABASE_NAME = "la_exclusiva_test";
+    private static final Pattern COMMERCIAL_URL = Pattern.compile(
+            "jdbc:postgresql://(?:localhost|127\\.0\\.0\\.1)(?::([0-9]{1,5}))?/([a-zA-Z0-9_][a-zA-Z0-9_.-]{0,62})");
+
+    /**
+     * Limita el arranque comercial al PostgreSQL local del punto de venta por decisión de producto.
+     * PostgreSQL y las composiciones internas pueden usar otros destinos. Los parámetros JDBC
+     * comerciales los fija la aplicación.
+     */
+    public static DatabaseConfig fromCommercialEnvironment(Map<String, String> environment) {
+        DatabaseConfig config = fromEnvironment(environment);
+        var match = COMMERCIAL_URL.matcher(config.url);
+        if (!match.matches()) {
+            throw new IllegalArgumentException("Indique una URL PostgreSQL local con un solo servidor y sin parámetros.");
+        }
+        if (match.group(1) != null) {
+            int port = Integer.parseInt(match.group(1));
+            if (port < 1 || port > 65535) throw new IllegalArgumentException("El puerto PostgreSQL no es válido.");
+        }
+        if (TEST_DATABASE_NAME.equalsIgnoreCase(match.group(2))) {
+            throw new IllegalArgumentException("La base de pruebas no está permitida en el arranque comercial.");
+        }
+        return new DatabaseConfig(config.url + "?connectTimeout=5&loginTimeout=10&currentSchema=public",
+                config.user, config.password);
+    }
 
     private final String url;
     private final String user;

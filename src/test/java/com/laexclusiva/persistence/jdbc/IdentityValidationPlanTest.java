@@ -153,7 +153,7 @@ class IdentityValidationPlanTest {
     }
 
     @Test
-    void commercialPostgresLabAuthorizationIsScopedToItsPullRequestAndRunsV114Scenario() throws Exception {
+    void commercialPostgresLabAuthorizationIsScopedToItsPullRequestAndRunsV115Scenario() throws Exception {
         String lab = asset("actions-lab.py");
         String runner = asset("run-java.sh");
         String workflow = Files.readString(Path.of(".github/workflows/identity-postgres.yml"));
@@ -163,12 +163,20 @@ class IdentityValidationPlanTest {
         assertTrue(lab.contains("payload[\"number\"] != 31"));
         assertTrue(lab.contains("\"feature/commercial-reports\": \"pr33-reports\""));
         assertTrue(lab.contains("payload[\"number\"] != 33"));
-        assertTrue(lab.contains("expected_authorization in (\"pr30-deployment\", \"pr31-commercial\", \"pr37-obligations\")"));
+        assertTrue(lab.contains("\"feature/jesus-commercial-startup\": \"pr39-startup\""));
+        assertTrue(lab.contains("payload[\"number\"] != 39"));
+        assertTrue(lab.contains("checked_out != source_head"));
+        assertTrue(lab.contains("expected_authorization in (\"pr30-deployment\", \"pr31-commercial\", \"pr37-obligations\", \"pr39-startup\")"));
         assertTrue(runner.contains("feature/commercial-transformation:pr31-commercial"));
         assertTrue(runner.contains("feature/commercial-reports:pr33-reports"));
+        assertTrue(runner.contains("feature/jesus-commercial-startup:pr39-startup"));
+        assertTrue(runner.contains("PostgresStartupVerifierIntegrationTest,CommercialBootstrapPostgresIntegrationTest"));
+        assertTrue(runner.contains("-Dlaexclusiva.test.postgres.commercialDeployment=true"));
         assertTrue(runner.contains("== commercial &&"));
         assertTrue(workflow.contains("github.event.pull_request.number == 31"));
         assertTrue(workflow.contains("github.event.pull_request.number == 33"));
+        assertTrue(workflow.contains("github.event.pull_request.number == 39"));
+        assertTrue(workflow.contains(".head.sha == $sha"));
         assertTrue(workflow.contains("refs/heads/feature/commercial-transformation"));
         assertTrue(workflow.contains("refs/heads/feature/commercial-reports"));
     }

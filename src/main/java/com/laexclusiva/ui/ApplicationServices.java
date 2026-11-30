@@ -43,6 +43,8 @@ import com.laexclusiva.service.CollectionAssistantService;
 import com.laexclusiva.service.AccountStatementPdfGenerator;
 import com.laexclusiva.service.ColombiaContactWindow;
 import com.laexclusiva.service.SimulatedEmailDeliveryProvider;
+import com.laexclusiva.service.DisabledEmailDeliveryProvider;
+import com.laexclusiva.persistence.jdbc.PostgresStartupVerifier;
 import com.laexclusiva.service.AdministrativeAuditService;
 import com.laexclusiva.service.CustomerGeneralDebtWorkflow;
 import com.laexclusiva.service.CustomerGeneralDebtWorkflowJdbc;
@@ -160,9 +162,20 @@ public final class ApplicationServices {
         }
         return switch (mode.trim().toLowerCase()) {
             case MEMORY_MODE -> inMemory(configured);
-            case POSTGRES_MODE -> postgres(DatabaseConfig.fromEnvironment(configured), configured);
+            case POSTGRES_MODE -> postgres(new JdbcConnectionProvider(DatabaseConfig.fromEnvironment(configured)), configured, false);
             default -> throw new IllegalArgumentException(MODE_ENV + " solo admite memory o postgres.");
         };
+    }
+
+    /** Verifica el destino y el esquema antes de construir los servicios comerciales. Ejecutar fuera de JavaFX. */
+    public static ApplicationServices commercialFromEnvironment(Map<String, String> environment) {
+        if (environment == null || !POSTGRES_MODE.equalsIgnoreCase(
+                environment.getOrDefault(MODE_ENV, POSTGRES_MODE).trim())) {
+            throw new IllegalArgumentException("El arranque comercial requiere persistencia PostgreSQL.");
+        }
+        var provider = new JdbcConnectionProvider(DatabaseConfig.fromCommercialEnvironment(environment));
+        new PostgresStartupVerifier(provider).verify();
+        return postgres(provider, Map.copyOf(environment), true);
     }
 
     private static ApplicationServices inMemory(Map<String, String> environment) {
@@ -213,15 +226,16 @@ public final class ApplicationServices {
                 generalDebt, generalObligations, cash, commercialReporting, identity, purchases, collections, auditService);
     }
 
-    private static ApplicationServices postgres(DatabaseConfig config, Map<String, String> environment) {
+    private static ApplicationServices postgres(JdbcConnectionProvider provider, Map<String, String> environment,
+                                                 boolean commercial) {
         Clock businessClock = BusinessTime.systemClock();
-        JdbcConnectionProvider provider = new JdbcConnectionProvider(config);
         JdbcTransactionManager transactions = new JdbcTransactionManager(provider);
         CustomerRepositoryJdbc customerRepository = new CustomerRepositoryJdbc(provider);
         SellerRepositoryJdbc sellerRepository = new SellerRepositoryJdbc(provider);
         SellerService sellers = new SellerService(sellerRepository);
         AdministrativeAuditRepository auditRepository = new AdministrativeAuditRepositoryJdbc(provider);
-        IdentityServices identity = IdentityServices.postgres(provider, sellers, auditRepository);
+        IdentityServices identity = commercial ? IdentityServices.postgresForCommercial(provider, sellers, auditRepository)
+                : IdentityServices.postgres(provider, sellers, auditRepository);
         ProductRepositoryJdbc productRepository = new ProductRepositoryJdbc(provider, transactions);
         InventoryRepositoryJdbc inventoryRepository = new InventoryRepositoryJdbc(provider, transactions);
         StockMovementRepositoryJdbc movementRepository = new StockMovementRepositoryJdbc(provider);
@@ -252,7 +266,8 @@ public final class ApplicationServices {
         AdministrativeAuditService auditService = new AdministrativeAuditService(auditRepository,
                 identity.authorization());
         CollectionAssistantService collections = new CollectionAssistantService(customers, sales, generalDebt,
-                collectionRepository, auditRepository, identity.authorization(), new SimulatedEmailDeliveryProvider(),
+                collectionRepository, auditRepository, identity.authorization(),
+                commercial ? new DisabledEmailDeliveryProvider() : new SimulatedEmailDeliveryProvider(),
                 new AccountStatementPdfGenerator(), contactWindow(environment), transactions,
                 Clock.system(ZoneId.of("America/Bogota")), environment.get("LAEXCLUSIVA_PAYMENT_KEY"),
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_OWNER_CONFIRMED"),

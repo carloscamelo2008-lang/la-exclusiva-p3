@@ -807,7 +807,8 @@ public class AuthenticationServiceTest {
                 ((Button) adminMenu.lookup("#btnPurchases")).fire();
                 assertActiveNavigation(adminMenu, "btnPurchases");
                 assertNotNull(scrollContent(adminMenu.getCenter()).lookup("#ordersTable"));
-                assertFalse(scrollContent(adminMenu.getCenter()).lookup("#supplierEditor").isDisabled());
+                assertFalse(((javafx.scene.control.TitledPane) scrollContent(adminMenu.getCenter())
+                        .lookup("#supplierDirectoryPane")).getContent().lookup("#supplierEditor").isDisabled());
                 ((Button) adminMenu.lookup("#btnAdminUsers")).fire();
                 adminMenu.applyCss(); adminMenu.layout();
                 assertNotNull(adminMenu.lookup("#usersTable"), "La pantalla administrativa debe cargar la tabla de usuarios");
@@ -830,7 +831,8 @@ public class AuthenticationServiceTest {
                 ((Button) workerMenu.lookup("#btnPurchases")).fire();
                 assertActiveNavigation(workerMenu, "btnPurchases");
                 assertNotNull(scrollContent(workerMenu.getCenter()).lookup("#ordersTable"));
-                assertTrue(scrollContent(workerMenu.getCenter()).lookup("#supplierEditor").isDisabled());
+                assertTrue(((javafx.scene.control.TitledPane) scrollContent(workerMenu.getCenter())
+                        .lookup("#supplierDirectoryPane")).getContent().lookup("#supplierEditor").isDisabled());
                 assertTrue(scrollContent(workerMenu.getCenter()).lookup("#orderEditor").isDisabled());
                 ((Button) workerMenu.lookup("#btnCustomers")).fire();
                 assertActiveNavigation(workerMenu, "btnCustomers");

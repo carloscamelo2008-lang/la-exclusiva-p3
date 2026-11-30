@@ -39,6 +39,9 @@ public interface EmailDeliveryProvider {
     /** @return true solo cuando se configuró explícitamente transporte SMTP real */
     boolean isRealDelivery();
 
+    /** Indica si se permite iniciar una entrega real o de prueba. */
+    default boolean isEnabled() { return true; }
+
     /** Entrega un mensaje solo tras las verificaciones de consentimiento, ventana y permisos. */
     Result deliver(Message message);
 }
