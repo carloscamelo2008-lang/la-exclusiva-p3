@@ -22,6 +22,12 @@ class CommercialStartupTest {
     }
 
     @Test
+    void keepsInternalPostgresConfigurationIndependentOfPointOfSalePolicy() {
+        assertTrue(DatabaseConfig.fromEnvironment(config("db.example/negocio"))
+                .getUrl().equals("jdbc:postgresql://db.example/negocio"));
+    }
+
+    @Test
     void rejectsMemoryAndMissingPostgresConfigurationWithoutFallingBack() {
         assertThrows(IllegalArgumentException.class, () ->
                 ApplicationServices.commercialFromEnvironment(Map.of(ApplicationServices.MODE_ENV, "memory")));

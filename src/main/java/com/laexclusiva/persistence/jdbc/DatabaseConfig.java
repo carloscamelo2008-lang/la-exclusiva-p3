@@ -4,7 +4,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Configuración local de PostgreSQL obtenida desde variables de entorno.
+ * Configuración de PostgreSQL obtenida desde variables de entorno.
  * Las credenciales no deben almacenarse en el repositorio ni imprimirse en logs.
  */
 public final class DatabaseConfig {
@@ -18,7 +18,11 @@ public final class DatabaseConfig {
     private static final Pattern COMMERCIAL_URL = Pattern.compile(
             "jdbc:postgresql://(?:localhost|127\\.0\\.0\\.1)(?::([0-9]{1,5}))?/([a-zA-Z0-9_][a-zA-Z0-9_.-]{0,62})");
 
-    /** Valida un destino local explícito. Los parámetros JDBC comerciales los fija la aplicación. */
+    /**
+     * Limita el arranque comercial al PostgreSQL local del punto de venta por decisión de producto.
+     * PostgreSQL y las composiciones internas pueden usar otros destinos. Los parámetros JDBC
+     * comerciales los fija la aplicación.
+     */
     public static DatabaseConfig fromCommercialEnvironment(Map<String, String> environment) {
         DatabaseConfig config = fromEnvironment(environment);
         var match = COMMERCIAL_URL.matcher(config.url);
