@@ -2,7 +2,7 @@
 # No ejecutado durante preparación. Requiere autorización para las escrituras de las pruebas.
 set -euo pipefail
 case "${LAB_SOURCE_BRANCH:-}:${IDENTITY_LAB_AUTHORIZED:-}" in
-  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial|feature/commercial-reports:pr33-reports|feature/jesus-general-obligations:pr37-obligations|feature/jesus-commercial-startup:pr39-startup) ;;
+  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial|feature/commercial-reports:pr33-reports|feature/jesus-general-obligations:pr37-obligations|feature/jesus-commercial-startup:pr39-startup|feature/jesus-consistent-account-statement:pr40-account-statement) ;;
   *) echo "Rama sin autorización para el laboratorio" >&2; exit 2 ;;
 esac
 if [[ "${LAB_SCENARIO:-identity}" == commercial &&
@@ -21,6 +21,16 @@ if [[ "${IDENTITY_LAB_AUTHORIZED:-}" == pr39-startup ]] &&
       -n "${LAEXCLUSIVA_DB_URL:-}" || -n "${LAEXCLUSIVA_DB_PASSWORD:-}" ||
       ( "${LAB_EVENT:-}" != pull_request && "${LAB_EVENT:-}" != workflow_dispatch ) ]]; then
   echo "El laboratorio requiere el HEAD verificado del PR 39" >&2
+  exit 2
+fi
+if [[ "${IDENTITY_LAB_AUTHORIZED:-}" == pr40-account-statement ]] &&
+   [[ "${LAB_PR_NUMBER:-}" != 40 ||
+      "${LAB_REPOSITORY:-}" != carloscamelo2008-lang/la-exclusiva-p3 ||
+      ! "${LAB_SOURCE_HEAD:-}" =~ ^[0-9a-f]{40}$ ||
+      "${LAB_SOURCE_HEAD:-}" != "${LAB_VERIFIED_HEAD:-}" ||
+      "${LAB_EVENT:-}" != pull_request || "${LAB_SCENARIO:-}" != application ||
+      -n "${LAEXCLUSIVA_DB_URL:-}" || -n "${LAEXCLUSIVA_DB_PASSWORD:-}" ]]; then
+  echo "El laboratorio requiere el HEAD verificado del PR 40 y el escenario application" >&2
   exit 2
 fi
 if [[ "${LAEXCLUSIVA_TEST_DB_URL:-}" != "jdbc:postgresql://127.0.0.1:5432/la_exclusiva_test" ||

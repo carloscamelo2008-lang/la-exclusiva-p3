@@ -90,6 +90,9 @@ class JdbcTransactionManagerTest {
         assertEquals("instantánea", result);
         assertTrue(recording.readOnlySetBeforeTransaction);
         assertTrue(recording.isolationSetBeforeTransaction);
+        assertTrue(recording.autoCommit);
+        assertFalse(recording.readOnly);
+        assertEquals(Connection.TRANSACTION_READ_COMMITTED, recording.isolation);
         assertEquals(1, recording.commits);
         assertEquals(0, recording.rollbacks);
         assertEquals(1, recording.closes);
@@ -356,13 +359,13 @@ class JdbcTransactionManagerTest {
                 case "getAutoCommit" -> autoCommit;
                 case "setReadOnly" -> {
                     readOnly = (Boolean) args[0];
-                    readOnlySetBeforeTransaction = autoCommit;
+                    if (readOnly) readOnlySetBeforeTransaction = autoCommit;
                     yield null;
                 }
                 case "isReadOnly" -> readOnly;
                 case "setTransactionIsolation" -> {
                     isolation = (Integer) args[0];
-                    isolationSetBeforeTransaction = autoCommit;
+                    if (isolation == Connection.TRANSACTION_REPEATABLE_READ) isolationSetBeforeTransaction = autoCommit;
                     yield null;
                 }
                 case "getTransactionIsolation" -> isolation;

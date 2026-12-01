@@ -281,8 +281,26 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
      */
     @Override
     public List<Sale> findAll() {
+        return findSales(null);
+    }
+
+    /**
+     * Conserva las ventas a crédito incluso si ya se saldaron. Excluye como contado el pago
+     * sin clave que cubre el total y tiene exactamente la marca de tiempo de la venta. Una
+     * clave de abono o una marca posterior identifica un pago posterior, incluso el mismo día.
+     * Para los registros legados sin clave, un único pago total con la misma marca es
+     * indistinguible del pago inicial y se clasifica como contado.
+     */
+    public List<Sale> findCreditSalesByCustomer(String customerId) {
+        if (customerId == null || customerId.isBlank()) {
+            throw new IllegalArgumentException("El cliente es obligatorio.");
+        }
+        return findSales(customerId);
+    }
+
+    private List<Sale> findSales(String customerId) {
         return connectionProvider.withConnection(connection -> {
-            List<Header> headers = findHeaders(connection);
+            List<Header> headers = findHeaders(connection, customerId);
             if (headers.isEmpty()) {
                 return List.of();
             }
@@ -419,15 +437,29 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
         }
     }
 
-    private static List<Header> findHeaders(Connection connection) throws SQLException {
-        String sql = SALE_SELECT + " ORDER BY s.created_at ASC, s.id ASC";
-        try (PreparedStatement statement = connection.prepareStatement(sql);
-             ResultSet resultSet = statement.executeQuery()) {
-            List<Header> headers = new ArrayList<>();
-            while (resultSet.next()) {
-                headers.add(mapHeader(resultSet));
+    private static List<Header> findHeaders(Connection connection, String customerId) throws SQLException {
+        // El pago inicial se guarda con la fecha de la venta y sin clave de abono.
+        String creditFilter = """
+                WHERE s.customer_id = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM sale_payment initial
+                      WHERE initial.sale_id = s.id AND initial.idempotency_key IS NULL
+                        AND initial.occurred_at = s.created_at
+                        AND initial.amount = (
+                            SELECT SUM(l.quantity * l.unit_price) FROM sale_line l WHERE l.sale_id = s.id
+                        )
+                  )
+                """;
+        String sql = SALE_SELECT + (customerId == null ? "" : creditFilter) + " ORDER BY s.created_at ASC, s.id ASC";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            if (customerId != null) statement.setString(1, customerId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<Header> headers = new ArrayList<>();
+                while (resultSet.next()) {
+                    headers.add(mapHeader(resultSet));
+                }
+                return headers;
             }
-            return headers;
         }
     }
 

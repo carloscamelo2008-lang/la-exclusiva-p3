@@ -27,6 +27,7 @@ AUTHORIZED_BRANCHES = {
     "feature/commercial-reports": "pr33-reports",
     "feature/jesus-general-obligations": "pr37-obligations",
     "feature/jesus-commercial-startup": "pr39-startup",
+    "feature/jesus-consistent-account-statement": "pr40-account-statement",
 }
 event = ENV.get("GITHUB_EVENT_NAME")
 branch = ENV.get("GITHUB_HEAD_REF") if event == "pull_request" else ENV.get("GITHUB_REF_NAME")
@@ -48,13 +49,20 @@ if event == "pull_request":
             or (expected_authorization == "pr31-commercial" and payload["number"] != 31)
             or (expected_authorization == "pr33-reports" and payload["number"] != 33)
             or (expected_authorization == "pr37-obligations" and payload["number"] != 37)
+            or (expected_authorization == "pr40-account-statement" and (payload["number"] != 40
+                or payload["pull_request"]["base"]["ref"] != "develop"
+                or payload["pull_request"]["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]))
             or (expected_authorization == "pr39-startup" and (payload["number"] != 39
                 or payload["pull_request"]["base"]["ref"] != "develop"
                 or payload["pull_request"]["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]))):
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
-if expected_authorization == "pr39-startup":
+if expected_authorization in ("pr39-startup", "pr40-account-statement"):
+    pr_number = "40" if expected_authorization == "pr40-account-statement" else "39"
+    if pr_number == "40" and (event != "pull_request" or ENV.get("LAEXCLUSIVA_DB_URL")
+                              or ENV.get("LAEXCLUSIVA_DB_PASSWORD")):
+        raise SystemExit("El laboratorio del PR 40 requiere un evento pull_request y credenciales efímeras.")
     source_head = ENV.get("LAB_SOURCE_HEAD", "")
     if (event not in {"pull_request", "workflow_dispatch"}
             or not re.fullmatch(r"[0-9a-f]{40}", source_head)
@@ -62,16 +70,16 @@ if expected_authorization == "pr39-startup":
                 ENV.get("GITHUB_REF") != "refs/heads/feature/jesus-commercial-startup"
                 or ENV.get("GITHUB_SHA") != source_head
                 or ENV.get("LAB_PR39_DISPATCH_HEAD") != source_head))):
-        raise SystemExit("El laboratorio comercial requiere el HEAD autorizado del PR 39.")
+        raise SystemExit(f"El laboratorio requiere el HEAD autorizado del PR {pr_number}.")
     checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if checked_out != source_head:
-        raise SystemExit("El checkout no coincide con el HEAD autorizado del PR 39.")
+        raise SystemExit(f"El checkout no coincide con el HEAD autorizado del PR {pr_number}.")
     context = subprocess.check_output(["docker", "context", "show"], cwd=ROOT, text=True).strip()
     endpoint = json.loads(subprocess.check_output(
         ["docker", "context", "inspect", "default"], cwd=ROOT, text=True))[0]["Endpoints"]["docker"]["Host"]
     if context != "default" or endpoint != "unix:///var/run/docker.sock":
         raise SystemExit("El laboratorio requiere el Docker local del runner.")
-    ENV.update(LAB_PR_NUMBER="39", LAB_VERIFIED_HEAD=checked_out,
+    ENV.update(LAB_PR_NUMBER=pr_number, LAB_VERIFIED_HEAD=checked_out,
                LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
 BASE = Path(ENV["LAB_ROOT"]).resolve()
 if not BASE.is_relative_to(Path(ENV["RUNNER_TEMP"]).resolve()):
@@ -205,6 +213,12 @@ def java_tests(cycle):
     assert executed == expected_suites and len(suites) == len(expected_suites), {
         "missing": sorted(expected_suites - executed), "unexpected": sorted(executed - expected_suites)}
     assert all(totals[key] == 0 for key in ("failures", "errors", "skipped")), totals
+    if expected_authorization == "pr40-account-statement":
+        assert scenario == "application"
+        obligation_report = next(file for file in suites if file.name.endswith(".GeneralObligationsPostgresIntegrationTest.xml"))
+        cases = ET.parse(obligation_report).getroot().findall("testcase")
+        assert any(case.get("name") == "accountStatementKeepsOneSnapshotWhileConcurrentPaymentsCommit"
+                   for case in cases), "Falta la prueba de concurrencia del estado de cuenta."
     if scenario == "commercial":
         assert totals["tests"] == 4, "Deben ejecutarse la verificación comercial y el alta inicial."
     assert code == 0 and "BUILD SUCCESS" in output.stdout
@@ -249,6 +263,13 @@ def seed_maven_repository():
     report["maven_cache"] = summary
 
 
+def run_application():
+    start("application")
+    save("application-schema.log", psql(["database/validation/identity/application.psql"]).stdout)
+    save("application-catalog.log", psql(["database/validation/identity/inspect.psql"]).stdout)
+    java_tests("application")
+    cleanup()
+
 def main():
     global secret
     if "--cleanup" in sys.argv:
@@ -289,6 +310,10 @@ def main():
     report["application_migration_order"] = list(applied)
     for name in migration_names:
         report["migrations"][name] = hashlib.sha256((ROOT / "database/migrations" / name).read_bytes()).hexdigest()
+    if expected_authorization == "pr40-account-statement":
+        run_application()
+        report["completed"] = True
+        return
     for cycle in ("first", "repeat"):
         start(cycle)
         save(cycle + "-sql.log", psql(["database/validation/identity/validate.psql"]).stdout)
@@ -318,11 +343,7 @@ def main():
     save("recovery-catalog.log", psql(["database/validation/identity/inspect.psql"]).stdout)
     report["recovery"] = "23505 rejected; V104 preserved; scoped fixture correction; V105/V106 applied"
     cleanup()
-    start("application")
-    save("application-schema.log", psql(["database/validation/identity/application.psql"]).stdout)
-    save("application-catalog.log", psql(["database/validation/identity/inspect.psql"]).stdout)
-    java_tests("application")
-    cleanup()
+    run_application()
     start("incomplete")
     save("incomplete-schema.log", psql(["database/validation/identity/incomplete.psql"]).stdout)
     java_tests("incomplete")
@@ -352,4 +373,7 @@ finally:
             if report["completed"] and report.get("destroyed"):
                 application = next(c for c in report["cycles"] if c["scenario"] == "application")
                 print(f"Aplicacion: {application['suites']} suites y {application['java']['tests']} pruebas PostgreSQL.", flush=True)
-                print("Laboratorio completado y destruido; recuperación aprobada.", flush=True)
+                if expected_authorization == "pr40-account-statement":
+                    print("Laboratorio completado y destruido.", flush=True)
+                else:
+                    print("Laboratorio completado y destruido; recuperación aprobada.", flush=True)

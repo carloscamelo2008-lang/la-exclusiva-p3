@@ -6,6 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.laexclusiva.model.Customer;
+import com.laexclusiva.model.CustomerAccountStatement;
+import com.laexclusiva.model.GeneralDebtMovement;
+import com.laexclusiva.model.GeneralDebtMovementType;
+import com.laexclusiva.model.SalePayment;
 import com.laexclusiva.model.GeneralObligation;
 import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.model.UserSession;
@@ -15,11 +19,14 @@ import com.laexclusiva.repository.jdbc.CustomerDebtQueryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerGeneralDebtMovementRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.GeneralObligationRepositoryJdbc;
+import com.laexclusiva.repository.jdbc.SaleRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.UserRepositoryJdbc;
 import com.laexclusiva.security.PasswordHasher;
 import com.laexclusiva.service.AuthenticationService;
 import com.laexclusiva.service.AuthorizationService;
+import com.laexclusiva.service.CustomerAccountStatementService;
 import com.laexclusiva.service.CustomerGeneralDebtWorkflowJdbc;
+import com.laexclusiva.service.CustomerService;
 import com.laexclusiva.service.CustomerGeneralObligationService;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -42,6 +49,8 @@ class GeneralObligationsPostgresIntegrationTest {
     private String prefix;
     private long actor;
     private UserSession session;
+    private AuthorizationService authorization;
+    private boolean saleFixtures;
 
     @BeforeEach
     void prepareOwnedFixtures() {
@@ -61,8 +70,9 @@ class GeneralObligationsPostgresIntegrationTest {
         var authentication = new AuthenticationService(new UserRepositoryJdbc(provider));
         legacy = new CustomerGeneralDebtWorkflowJdbc(customers, new CustomerDebtQueryJdbc(provider), balances,
                 movements, cash, transactions, clock);
+        authorization = new AuthorizationService(authentication.sessions());
         service = new CustomerGeneralObligationService(legacy, new GeneralObligationRepositoryJdbc(provider, transactions),
-                movements, balances, cash, transactions, clock, new AuthorizationService(authentication.sessions()));
+                movements, balances, cash, transactions, clock, authorization);
         prefix = "ob-" + UUID.randomUUID().toString().replace("-", "");
         customer = prefix;
         String password = UUID.randomUUID().toString();
@@ -85,6 +95,13 @@ class GeneralObligationsPostgresIntegrationTest {
             execute("DELETE FROM public.cash_movement WHERE idempotency_key LIKE ?", "GENERAL-DEBT-PAYMENT:" + prefix + "%");
             execute("DELETE FROM public.customer_general_debt_movement WHERE customer_id = ?", customer);
             execute("DELETE FROM public.customer_general_obligation WHERE customer_id = ?", customer);
+            if (saleFixtures) {
+                execute("DELETE FROM sale_payment WHERE sale_id IN (SELECT id FROM sale WHERE customer_id = ?)", customer);
+                execute("DELETE FROM sale_line WHERE sale_id IN (SELECT id FROM sale WHERE customer_id = ?)", customer);
+                execute("DELETE FROM sale WHERE customer_id = ?", customer);
+                execute("DELETE FROM seller WHERE id = ?", sellerId());
+                execute("DELETE FROM beer_product WHERE id = ?", prefix);
+            }
             execute("DELETE FROM public.customer WHERE id = ?", customer);
             execute("DELETE FROM public.user_account WHERE id = ?", actor);
             return null;
@@ -186,6 +203,156 @@ class GeneralObligationsPostgresIntegrationTest {
         assertEquals(money("10.00"), item.obligation().pendingAmount());
         assertEquals(1, item.payments().size());
         assertEquals(1, receiptCount());
+    }
+
+    @Test
+    void accountStatementKeepsOneSnapshotWhileConcurrentPaymentsCommit() throws Exception {
+        seedStatementSales();
+        legacy.registerDebt(customer, money("15.00"), "Envases", "Cargo", prefix + "-historical");
+        legacy.registerPayment(customer, money("5.00"), "Envases", "Abono", prefix + "-historical-pay", PaymentMethod.OTRO);
+        var obligation = service.create(session, customer, "Envases", money("40.00"), prefix + "-create");
+        service.pay(session, obligation.id(), money("10.00"), PaymentMethod.OTRO, prefix + "-initial-pay");
+
+        var sales = new SaleRepositoryJdbc(provider, transactions);
+        var snapshotStarted = new CountDownLatch(1);
+        var paymentsCommitted = new CountDownLatch(1);
+        var customers = new CustomerService(new CustomerRepositoryJdbc(provider));
+        var reader = new CustomerAccountStatementService(customers, id -> {
+            // La lectura del cliente ya fijó la instantánea, las demás tablas aún no se han leído.
+            assertEquals(1, scalar("""
+                    SELECT CASE WHEN current_setting('transaction_read_only') = 'on'
+                         AND current_setting('transaction_isolation') = 'repeatable read' THEN 1 ELSE 0 END
+                    """).intValueExact());
+            snapshotStarted.countDown();
+            await(paymentsCommitted);
+            return sales.findCreditSalesByCustomer(id);
+        }, service, authorization, transactions, Clock.systemUTC());
+
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var reading = pool.submit(() -> reader.generateForCustomer(session, customer));
+            var writing = pool.submit(() -> {
+                await(snapshotStarted);
+                transactions.inTransaction(() -> {
+                    var repository = new CustomerRepositoryJdbc(provider);
+                    repository.findByIdForUpdate(customer);
+                    sales.appendPaymentOnce(prefix, money("20.00"), prefix + "-credit-pay", actor);
+                    new CustomerBalanceAdjusterJdbc(provider).decreaseBalance(customer, money("20.00"));
+                    legacy.registerPayment(customer, money("3.00"), "Envases", "Abono", prefix + "-next-history",
+                            PaymentMethod.OTRO);
+                    service.pay(session, obligation.id(), money("7.00"), PaymentMethod.OTRO, prefix + "-next-individual");
+                });
+                paymentsCommitted.countDown();
+            });
+            writing.get(15, TimeUnit.SECONDS);
+            assertStatement(reading.get(15, TimeUnit.SECONDS), "85.00", "10.00", "30.00", 2);
+            assertStatement(reader.generateForCustomer(session, customer), "65.00", "7.00", "23.00", 3);
+        } finally {
+            pool.shutdownNow();
+            pool.awaitTermination(15, TimeUnit.SECONDS);
+        }
+    }
+
+    private void assertStatement(CustomerAccountStatement statement, String salesPending, String historicalPending,
+                                 String individualPending, int salePaymentCount) {
+        assertEquals(1, statement.creditSales().size());
+        var sale = statement.creditSales().get(0);
+        assertEquals(prefix, sale.saleId());
+        assertEquals(money("100.00"), sale.totalAmount());
+        assertEquals(salePaymentCount, sale.payments().size());
+        assertEquals(money(salesPending), sale.pendingBalance());
+        assertEquals(money("100.00").subtract(money(salesPending)), sale.payments().stream()
+                .map(SalePayment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(money(historicalPending), statement.historicalDebt().pendingBalance());
+        assertEquals(money(historicalPending), statement.historicalDebt().movements().stream().map(row -> {
+            assertNull(row.obligationId());
+            return row.type() == GeneralDebtMovementType.PAYMENT ? row.amount().negate() : row.amount();
+        }).reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(1, statement.individualObligations().size());
+        var item = statement.individualObligations().get(0);
+        assertEquals(money(individualPending), item.pendingAmount());
+        assertEquals(item.originalAmount().subtract(item.pendingAmount()), item.payments().stream()
+                .map(GeneralDebtMovement::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(money(salesPending).add(money(historicalPending)).add(money(individualPending)),
+                statement.summary().grandTotalPending());
+    }
+
+    @Test
+    void accountStatementKeepsPaidCreditWithKeyOrLaterLegacyTimestamp() {
+        seedStatementSales();
+        transactions.inTransaction(() -> {
+            for (String suffix : new String[]{"-keyed", "-legacy"}) {
+                String id = prefix + suffix;
+                execute("INSERT INTO sale (id, created_at, seller_id, customer_id) VALUES (?, TIMESTAMP '2026-01-01', ?, ?)",
+                        id, sellerId(), customer);
+                execute("""
+                        INSERT INTO sale_line (sale_id, product_id, presentation_code, quantity,
+                                               units_per_basket_snapshot, unit_price)
+                        VALUES (?, ?, 'UNIT', 1, 24, 25.00)
+                        """, id, prefix);
+            }
+            execute("""
+                    INSERT INTO sale_payment (sale_id, amount, occurred_at, idempotency_key)
+                    VALUES (?, 25.00, TIMESTAMP '2026-01-01', ?),
+                           (?, 25.00, TIMESTAMP '2026-01-01 00:00:01', NULL)
+                    """, prefix + "-keyed", prefix + "-keyed-payment", prefix + "-legacy");
+        });
+        var sales = new SaleRepositoryJdbc(provider, transactions);
+        var reader = new CustomerAccountStatementService(new CustomerService(new CustomerRepositoryJdbc(provider)),
+                sales::findCreditSalesByCustomer, service, authorization, transactions, Clock.systemUTC());
+        var statement = reader.generateForCustomer(session, customer);
+        assertEquals(java.util.List.of(prefix, prefix + "-keyed", prefix + "-legacy"),
+                statement.creditSales().stream().map(CustomerAccountStatement.CreditSale::saleId).toList());
+        var open = statement.creditSales().get(0);
+        assertEquals(money("85.00"), open.pendingBalance());
+        assertEquals(open.createdAt(), open.payments().get(0).getTimestamp());
+        for (var paid : statement.creditSales().subList(1, 3)) {
+            assertEquals(CustomerAccountStatement.CreditSale.Status.PAID, paid.status());
+            assertEquals(money("0.00"), paid.pendingBalance());
+            assertEquals(1, paid.payments().size());
+            assertEquals(money("25.00"), paid.payments().get(0).getAmount());
+        }
+        assertEquals(money("85.00"), statement.summary().grandTotalPending());
+    }
+
+    private void seedStatementSales() {
+        transactions.inTransaction(() -> {
+            execute("INSERT INTO seller (id, name, phone, address) VALUES (?, 'Vendedor prueba', '3001', 'Calle')",
+                    sellerId());
+            execute("""
+                    INSERT INTO beer_product (id, name, volume_ml, units_per_basket, container_type)
+                    VALUES (?, 'Producto prueba', 330, 24, 'NON_RETURNABLE_CAN')
+                    """, prefix);
+            execute("INSERT INTO sale (id, created_at, seller_id, customer_id) VALUES (?, TIMESTAMP '2026-01-01', ?, ?)",
+                    prefix, sellerId(), customer);
+            execute("INSERT INTO sale (id, created_at, seller_id, customer_id) VALUES (?, TIMESTAMP '2026-01-01', ?, ?)",
+                    prefix + "-cash", sellerId(), customer);
+            execute("""
+                    INSERT INTO sale_line (sale_id, product_id, presentation_code, quantity, units_per_basket_snapshot, unit_price)
+                    VALUES (?, ?, 'UNIT', 1, 24, 40.00), (?, ?, 'UNIT', 1, 24, 60.00), (?, ?, 'UNIT', 1, 24, 25.00)
+                    """, prefix, prefix, prefix, prefix, prefix + "-cash", prefix);
+            execute("""
+                    INSERT INTO sale_payment (sale_id, amount, occurred_at, idempotency_key)
+                    VALUES (?, 10.00, TIMESTAMP '2026-01-01', NULL),
+                           (?, 5.00, TIMESTAMP '2026-01-02', ?),
+                           (?, 25.00, TIMESTAMP '2026-01-01', NULL)
+                    """, prefix, prefix, prefix + "-first-credit-pay", prefix + "-cash");
+            new CustomerBalanceAdjusterJdbc(provider).increaseBalance(customer, money("85.00"));
+        });
+        saleFixtures = true;
+    }
+
+    private String sellerId() {
+        return prefix.substring(0, 32);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(12, TimeUnit.SECONDS)) throw new AssertionError("Tiempo de espera agotado");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(interrupted);
+        }
     }
 
     private int attempt(CountDownLatch start, long obligationId, String key) throws InterruptedException {

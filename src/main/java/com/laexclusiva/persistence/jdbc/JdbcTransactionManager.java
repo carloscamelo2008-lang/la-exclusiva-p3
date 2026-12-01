@@ -37,7 +37,7 @@ public final class JdbcTransactionManager implements TransactionBoundary {
     /**
      * Ejecuta varias lecturas en una transacción PostgreSQL con una instantánea repetible.
      * Si la llamada está anidada, solo se une cuando la transacción exterior ya usa el mismo
-     * aislamiento; nunca afirma consistencia bajo una transacción {@code READ COMMITTED}.
+     * aislamiento y es de solo lectura; nunca afirma consistencia bajo una transacción {@code READ COMMITTED}.
      *
      * @param operation lecturas que deben observar el mismo estado confirmado
      * @param <T> tipo del resultado
@@ -58,10 +58,11 @@ public final class JdbcTransactionManager implements TransactionBoundary {
         if (connectionContext.hasActiveTransaction()) {
             try {
                 if (requiredIsolation != null) {
-                    int activeIsolation = connectionProvider.withConnection(Connection::getTransactionIsolation);
-                    if (activeIsolation != requiredIsolation) {
+                    boolean compatible = connectionProvider.withConnection(connection ->
+                            connection.isReadOnly() && connection.getTransactionIsolation() == requiredIsolation);
+                    if (!compatible) {
                         throw new IllegalStateException("La lectura consistente requiere una transacción "
-                                + "REPEATABLE_READ; no puede unirse a la transacción actual.");
+                                + "REPEATABLE_READ de solo lectura.");
                     }
                 }
                 return operation.get();
@@ -71,7 +72,8 @@ public final class JdbcTransactionManager implements TransactionBoundary {
             }
         }
 
-        try (Connection connection = connectionProvider.openConnection()) {
+        try (Connection connection = connectionProvider.openConnection();
+             var original = requiredIsolation == null ? null : new ConnectionSettings(connection)) {
             if (requiredIsolation != null) {
                 connection.setReadOnly(true);
                 connection.setTransactionIsolation(requiredIsolation);
@@ -120,6 +122,21 @@ public final class JdbcTransactionManager implements TransactionBoundary {
             operation.run();
             return null;
         });
+    }
+
+    /** Se restaura después de confirmar o revertir y antes de cerrar la conexión. */
+    private record ConnectionSettings(Connection connection, boolean readOnly, int isolation,
+                                      boolean autoCommit) implements AutoCloseable {
+        private ConnectionSettings(Connection connection) throws SQLException {
+            this(connection, connection.isReadOnly(), connection.getTransactionIsolation(), connection.getAutoCommit());
+        }
+
+        @Override
+        public void close() throws SQLException {
+            connection.setReadOnly(readOnly);
+            connection.setTransactionIsolation(isolation);
+            connection.setAutoCommit(autoCommit);
+        }
     }
 
     private static void rollback(Connection connection, Throwable originalFailure) {
