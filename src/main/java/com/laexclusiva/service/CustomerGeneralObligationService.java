@@ -5,6 +5,7 @@ import static com.laexclusiva.service.CustomerGeneralDebtWorkflowJdbc.requireKey
 import static com.laexclusiva.service.CustomerGeneralDebtWorkflowJdbc.requireMoney;
 import static com.laexclusiva.service.CustomerGeneralDebtWorkflowJdbc.requireText;
 
+import com.laexclusiva.model.CustomerDebtBreakdown;
 import com.laexclusiva.model.CustomerGeneralObligations;
 import com.laexclusiva.model.GeneralDebtMovement;
 import com.laexclusiva.model.GeneralDebtMovementType;
@@ -146,19 +147,24 @@ public final class CustomerGeneralObligationService {
     public CustomerGeneralObligations findByCustomer(String customerId) {
         authorization.requireOperation(Permission.VIEW_PORTFOLIO);
         String customer = requireCustomerId(customerId);
-        return transactions.inTransaction(() -> {
-            var balance = generalDebt.findBalance(customer);
-            var history = movements.find(customer, null, null, null);
-            var payments = history.stream()
-                    .filter(row -> row.obligationId() != null && row.type() == GeneralDebtMovementType.PAYMENT)
-                    .collect(Collectors.groupingBy(GeneralDebtMovement::obligationId));
-            var historical = new CustomerGeneralObligations.Historical(historicalPending(customer, balance),
-                    history.stream().filter(row -> row.obligationId() == null).toList());
-            var individual = obligations.findByCustomer(customer).stream()
-                    .map(row -> new CustomerGeneralObligations.Individual(row, payments.getOrDefault(row.id(), List.of())))
-                    .toList();
-            return new CustomerGeneralObligations(historical, individual);
-        });
+        return transactions.inTransaction(() -> readSnapshot(customer, generalDebt.findBalance(customer)));
+    }
+
+    /** Proyecta el libro dentro de la instantánea ya abierta por la consulta consolidada. */
+    CustomerGeneralObligations readSnapshot(String customer, CustomerDebtBreakdown balance) {
+        var history = movements.find(customer, null, null, null);
+        var payments = history.stream()
+                .filter(row -> row.obligationId() != null && row.type() == GeneralDebtMovementType.PAYMENT)
+                .collect(Collectors.groupingBy(GeneralDebtMovement::obligationId));
+        var individual = obligations.findByCustomer(customer).stream()
+                .map(row -> new CustomerGeneralObligations.Individual(row, payments.getOrDefault(row.id(), List.of())))
+                .toList();
+        var individualPending = individual.stream().map(item -> item.obligation().pendingAmount())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        var historical = new CustomerGeneralObligations.Historical(
+                CustomerGeneralDebtWorkflowJdbc.historicalPending(balance, individualPending),
+                history.stream().filter(row -> row.obligationId() == null).toList());
+        return new CustomerGeneralObligations(historical, individual);
     }
 
     private GeneralObligation findObligation(long id) {

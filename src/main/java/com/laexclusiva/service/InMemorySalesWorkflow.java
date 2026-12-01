@@ -4,6 +4,7 @@ import com.laexclusiva.model.Sale;
 import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.model.StockRequest;
 import java.math.BigDecimal;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ import java.util.Map;
 public final class InMemorySalesWorkflow implements SalesWorkflow {
     private final SaleService saleService;
     private final CustomerService customerService;
+    private final Map<String, Boolean> fullyPaidAtRegistration = new HashMap<>();
     private final Map<PaymentKey, PaymentRequest> paymentsByKey = new HashMap<>();
     private final Map<String, SaleRequestRecord> salesByKey = new HashMap<>();
 
@@ -25,9 +27,9 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
     }
 
     @Override
-    public Sale registerSale(List<StockRequest> lines, String sellerId, String customerId,
+    public synchronized Sale registerSale(List<StockRequest> lines, String sellerId, String customerId,
                             BigDecimal initialPayment) {
-        return saleService.registerSale(lines, sellerId, customerId, initialPayment);
+        return createSale(lines, sellerId, customerId, initialPayment, PaymentMethod.OTRO);
     }
 
     /**
@@ -57,7 +59,7 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
             }
             return saleService.findById(existing.saleId());
         }
-        Sale created = saleService.registerSale(lines, sellerId, customerId, initialPayment, paymentMethod);
+        Sale created = createSale(lines, sellerId, customerId, initialPayment, paymentMethod);
         salesByKey.put(idempotencyKey, new SaleRequestRecord(fingerprint, created.getId(), paymentMethod));
         return created;
     }
@@ -83,6 +85,7 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
         }
         Sale updated = saleService.registerPayment(saleId, amount, paymentMethod);
         paymentsByKey.put(key, new PaymentRequest(amount, paymentMethod));
+        fullyPaidAtRegistration.put(saleId, false);
         return updated;
     }
 
@@ -111,6 +114,34 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
     @Override
     public boolean supportsDurableIdempotency() {
         return false;
+    }
+
+    private Sale createSale(List<StockRequest> lines, String sellerId, String customerId,
+                            BigDecimal initialPayment, PaymentMethod paymentMethod) {
+        Sale sale = saleService.registerSale(lines, sellerId, customerId, initialPayment, paymentMethod);
+        if (customerId != null) {
+            fullyPaidAtRegistration.put(sale.getId(), sale.calculateBalance().signum() == 0);
+        }
+        return sale;
+    }
+
+    List<Sale> findCreditSalesByCustomer(String customerId) {
+        return listAll().stream()
+                .filter(sale -> sale.getCustomer() != null && customerId.equals(sale.getCustomer().getId()))
+                .filter(sale -> !isFullyPaidAtRegistration(sale))
+                .toList();
+    }
+
+    private boolean isFullyPaidAtRegistration(Sale sale) {
+        Boolean registeredAsCash = fullyPaidAtRegistration.get(sale.getId());
+        if (registeredAsCash != null) return registeredAsCash;
+
+        // Las ventas reconstituidas sin datos de origen usan el criterio de los pagos legados.
+        var payments = sale.getPayments();
+        return payments.size() == 1
+                && payments.get(0).getTimestamp().truncatedTo(ChronoUnit.MICROS)
+                        .equals(sale.getCreatedAt().truncatedTo(ChronoUnit.MICROS))
+                && payments.get(0).getAmount().compareTo(sale.calculateTotal()) == 0;
     }
 
     private static void requireKey(String saleId, String idempotencyKey) {

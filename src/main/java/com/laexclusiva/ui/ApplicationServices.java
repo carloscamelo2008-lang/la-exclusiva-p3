@@ -38,6 +38,7 @@ import com.laexclusiva.repository.jdbc.CustomerCollectionRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.AdministrativeAuditRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.SaleRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.SellerRepositoryJdbc;
+import com.laexclusiva.service.CustomerAccountStatementService;
 import com.laexclusiva.service.CustomerService;
 import com.laexclusiva.service.CollectionAssistantService;
 import com.laexclusiva.service.AccountStatementPdfGenerator;
@@ -88,6 +89,7 @@ public final class ApplicationServices {
     private final boolean postgresMode;
     private final CustomerGeneralDebtWorkflow generalDebt;
     private final CustomerGeneralObligationService generalObligations;
+    private final CustomerAccountStatementService accountStatements;
     private final CashWorkflow cash;
     private final CommercialReportingService commercialReporting;
     private final IdentityServices identity;
@@ -99,7 +101,7 @@ public final class ApplicationServices {
                                 InventoryService inventory, SalesWorkflow sales,
                                 CustomerDebtQuery debtQuery, boolean postgresMode,
                                 CustomerGeneralDebtWorkflow generalDebt, CustomerGeneralObligationService generalObligations,
-                                CashWorkflow cash,
+                                CustomerAccountStatementService accountStatements, CashWorkflow cash,
                                 CommercialReportingService commercialReporting,
                                 IdentityServices identity, Services purchases,
                                 CollectionAssistantService collections,
@@ -113,6 +115,7 @@ public final class ApplicationServices {
         this.postgresMode = postgresMode;
         this.generalDebt = generalDebt;
         this.generalObligations = generalObligations;
+        this.accountStatements = accountStatements;
         this.cash = cash;
         this.commercialReporting = commercialReporting;
         this.identity = identity;
@@ -204,7 +207,7 @@ public final class ApplicationServices {
         InventoryService inventory = new InventoryService(products, inventoryRepository, movements);
         SaleService saleService = new SaleService(saleRepository, products, inventory, customers, sellers,
                 businessClock).requireAuthenticatedSales();
-        SalesWorkflow sales = new InMemorySalesWorkflow(saleService, customers);
+        var sales = new InMemorySalesWorkflow(saleService, customers);
         var generalDebt = new InMemoryCustomerGeneralDebtWorkflow(customers, sales);
         generalDebtReference.set(generalDebt);
         CashWorkflow cash = new InMemoryCashWorkflow(sales, generalDebt);
@@ -222,8 +225,10 @@ public final class ApplicationServices {
                 Clock.system(ZoneId.of("America/Bogota")), environment.get("LAEXCLUSIVA_PAYMENT_KEY"),
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_OWNER_CONFIRMED"),
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_VERIFIED_BY_ADMIN"));
+        var accountStatements = CustomerAccountStatementService.inMemory(
+                customers, sales, generalDebt, generalObligations, identity.authorization(), businessClock);
         return new ApplicationServices(customers, sellers, products, inventory, sales, null, false,
-                generalDebt, generalObligations, cash, commercialReporting, identity, purchases, collections, auditService);
+                generalDebt, generalObligations, accountStatements, cash, commercialReporting, identity, purchases, collections, auditService);
     }
 
     private static ApplicationServices postgres(JdbcConnectionProvider provider, Map<String, String> environment,
@@ -274,8 +279,11 @@ public final class ApplicationServices {
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_VERIFIED_BY_ADMIN"));
         Services purchases = PurchasesModuleFactory.postgres(provider, identity.authorization(), identity.users(),
                 products, transactions, inventoryAdjuster, movementRepository);
+        var accountStatements = new CustomerAccountStatementService(customers,
+                saleRepository::findCreditSalesByCustomer, generalObligations, identity.authorization(),
+                transactions, businessClock);
         return new ApplicationServices(customers, sellers, products, inventory, sales, debtQuery, true,
-                generalDebt, generalObligations, cash, commercialReporting, identity, purchases, collections, auditService);
+                generalDebt, generalObligations, accountStatements, cash, commercialReporting, identity, purchases, collections, auditService);
     }
 
     private static ColombiaContactWindow contactWindow(Map<String, String> environment) {
@@ -336,6 +344,8 @@ public final class ApplicationServices {
     }
     /** Registro de efectivo recibido y egresado, sin sumar facturación como efectivo. */
     public CashWorkflow cash() { return cash; }
+    /** Estado de cuenta consolidado bajo la autoridad de Cartera. */
+    public CustomerAccountStatementService accountStatements() { return accountStatements; }
     /** Consulta de ventas y recaudos limitada por permisos vigentes de la sesión. */
     public CommercialReportingService commercialReporting() { return commercialReporting; }
     /** Identidad, autenticación, autorización y administración compartidas por la aplicación. */
