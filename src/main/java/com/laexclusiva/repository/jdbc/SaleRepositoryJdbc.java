@@ -284,7 +284,13 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
         return findSales(null);
     }
 
-    /** Carga las ventas originadas con saldo y conserva las que ya fueron saldadas. */
+    /**
+     * Conserva las ventas a crédito incluso si ya se saldaron. Excluye como contado el pago
+     * sin clave que cubre el total y tiene exactamente la marca de tiempo de la venta. Una
+     * clave de abono o una marca posterior identifica un pago posterior, incluso el mismo día.
+     * Para los registros legados sin clave, un único pago total con la misma marca es
+     * indistinguible del pago inicial y se clasifica como contado.
+     */
     public List<Sale> findCreditSalesByCustomer(String customerId) {
         if (customerId == null || customerId.isBlank()) {
             throw new IllegalArgumentException("El cliente es obligatorio.");

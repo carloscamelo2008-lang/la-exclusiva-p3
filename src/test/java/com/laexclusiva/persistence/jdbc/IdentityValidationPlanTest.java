@@ -182,6 +182,30 @@ class IdentityValidationPlanTest {
     }
 
     @Test
+    void accountStatementLabRequiresExactPullRequestAndConcurrencyEvidence() throws Exception {
+        String lab = asset("actions-lab.py");
+        String runner = asset("run-java.sh");
+        String workflow = Files.readString(Path.of(".github/workflows/identity-postgres.yml"));
+        String branch = "feature/jesus-consistent-account-statement";
+        String gate = "github.event.pull_request.number == 40 && github.event.pull_request.head.ref == '" + branch + "'";
+        assertTrue(workflow.contains(gate));
+        assertTrue(workflow.contains("(github.event_name == 'pull_request' && " + gate + ") && 'pr40-account-statement'"));
+        assertFalse(workflow.contains("refs/heads/" + branch));
+        assertTrue(lab.contains("\"" + branch + "\": \"pr40-account-statement\""));
+        assertTrue(lab.contains("payload[\"number\"] != 40"));
+        assertTrue(lab.contains("event != \"pull_request\" or ENV.get(\"LAEXCLUSIVA_DB_URL\")"));
+        assertTrue(lab.contains("checked_out != source_head"));
+        assertTrue(lab.contains("unix:///var/run/docker.sock"));
+        assertTrue(lab.contains("accountStatementKeepsOneSnapshotWhileConcurrentPaymentsCommit"));
+        assertTrue(lab.contains("(\"failures\", \"errors\", \"skipped\")"));
+        assertTrue(runner.contains(branch + ":pr40-account-statement"));
+        assertTrue(runner.contains("\"${LAB_PR_NUMBER:-}\" != 40"));
+        assertTrue(runner.contains("\"${LAB_SOURCE_HEAD:-}\" != \"${LAB_VERIFIED_HEAD:-}\""));
+        assertTrue(runner.contains("\"${LAB_SCENARIO:-}\" != application"));
+        assertTrue(runner.contains("GeneralObligationsPostgresIntegrationTest"));
+    }
+
+    @Test
     void customerCreditRetirementPreservesValuesWithoutDeletingRows() throws Exception {
         String migration = Files.readString(Path.of(
                 "database/migrations/V113__retire_customer_credit_limit.sql"));

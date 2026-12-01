@@ -55,6 +55,11 @@ public final class CustomerAccountStatementService {
                 obligations, authorization, snapshot, clock);
     }
 
+    /**
+     * Genera el estado con ventas que nacieron con saldo, incluidas las ya pagadas.
+     * Para ventas históricas sin origen explícito, un pago único por el total, sin clave
+     * de abono y con la misma marca de tiempo que la venta, se interpreta como contado.
+     */
     public CustomerAccountStatement generateForCustomer(UserSession session, String customerId) {
         return authorization.execute(session, Permission.VIEW_PORTFOLIO, () -> generateForCustomer(customerId));
     }

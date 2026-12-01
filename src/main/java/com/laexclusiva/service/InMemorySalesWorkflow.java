@@ -4,17 +4,16 @@ import com.laexclusiva.model.Sale;
 import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.model.StockRequest;
 import java.math.BigDecimal;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** Adaptador del flujo existente en memoria para las pantallas de venta y cartera. */
 public final class InMemorySalesWorkflow implements SalesWorkflow {
     private final SaleService saleService;
     private final CustomerService customerService;
-    private final Set<String> fullyPaidAtRegistration = new HashSet<>();
+    private final Map<String, Boolean> fullyPaidAtRegistration = new HashMap<>();
     private final Map<PaymentKey, PaymentRequest> paymentsByKey = new HashMap<>();
     private final Map<String, SaleRequestRecord> salesByKey = new HashMap<>();
 
@@ -86,6 +85,7 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
         }
         Sale updated = saleService.registerPayment(saleId, amount, paymentMethod);
         paymentsByKey.put(key, new PaymentRequest(amount, paymentMethod));
+        fullyPaidAtRegistration.put(saleId, false);
         return updated;
     }
 
@@ -119,8 +119,8 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
     private Sale createSale(List<StockRequest> lines, String sellerId, String customerId,
                             BigDecimal initialPayment, PaymentMethod paymentMethod) {
         Sale sale = saleService.registerSale(lines, sellerId, customerId, initialPayment, paymentMethod);
-        if (customerId != null && sale.calculateBalance().signum() == 0) {
-            fullyPaidAtRegistration.add(sale.getId());
+        if (customerId != null) {
+            fullyPaidAtRegistration.put(sale.getId(), sale.calculateBalance().signum() == 0);
         }
         return sale;
     }
@@ -128,8 +128,20 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
     List<Sale> findCreditSalesByCustomer(String customerId) {
         return listAll().stream()
                 .filter(sale -> sale.getCustomer() != null && customerId.equals(sale.getCustomer().getId()))
-                .filter(sale -> !fullyPaidAtRegistration.contains(sale.getId()))
+                .filter(sale -> !isFullyPaidAtRegistration(sale))
                 .toList();
+    }
+
+    private boolean isFullyPaidAtRegistration(Sale sale) {
+        Boolean registeredAsCash = fullyPaidAtRegistration.get(sale.getId());
+        if (registeredAsCash != null) return registeredAsCash;
+
+        // Las ventas reconstituidas sin datos de origen usan el criterio de los pagos legados.
+        var payments = sale.getPayments();
+        return payments.size() == 1
+                && payments.get(0).getTimestamp().truncatedTo(ChronoUnit.MICROS)
+                        .equals(sale.getCreatedAt().truncatedTo(ChronoUnit.MICROS))
+                && payments.get(0).getAmount().compareTo(sale.calculateTotal()) == 0;
     }
 
     private static void requireKey(String saleId, String idempotencyKey) {

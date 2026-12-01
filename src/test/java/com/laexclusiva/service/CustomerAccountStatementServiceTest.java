@@ -5,7 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.laexclusiva.model.CustomerAccountStatement.CreditSale.Status;
+import com.laexclusiva.model.Customer;
 import com.laexclusiva.model.InitialCatalog;
+import com.laexclusiva.model.Sale;
+import com.laexclusiva.model.SaleLine;
+import com.laexclusiva.model.SalePayment;
+import com.laexclusiva.model.Seller;
+import com.laexclusiva.repository.InMemorySaleRepository;
+import java.time.LocalDateTime;
 import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.model.Permission;
 import com.laexclusiva.model.SalePresentation;
@@ -83,6 +90,31 @@ class CustomerAccountStatementServiceTest {
         assertEquals(total.add(money("30.00")), statement.summary().grandTotalPending());
         assertThrows(UnsupportedOperationException.class, () -> statement.creditSales().clear());
         assertThrows(UnsupportedOperationException.class, () -> statement.creditSales().get(0).payments().clear());
+    }
+
+    @Test
+    void classifiesReconstitutedLegacySalesByExactTimestampLikeJdbc() {
+        var repository = new InMemorySaleRepository();
+        var workflow = new InMemorySalesWorkflow(new SaleService(repository, app.products(), app.inventory(),
+                app.customers(), app.sellers()), app.customers());
+        var date = LocalDateTime.of(2026, 1, 1, 0, 0);
+        var customer = new Customer(CUSTOMER, "Cliente prueba", "3000000111", "Calle");
+        var seller = new Seller("seller", "Vendedor", "3000000112", "Calle");
+        var product = InitialCatalog.create().get(0);
+        var lines = List.of(SaleLine.reconstitute(product, SalePresentation.UNIT, 1, money("25.00"),
+                product.getUnitsPerBasket()));
+        repository.save(Sale.reconstitute("cash", date, seller, customer, lines,
+                List.of(new SalePayment(money("25.00"), date))));
+        repository.save(Sale.reconstitute("partial", date, seller, customer, lines,
+                List.of(new SalePayment(money("10.00"), date))));
+        repository.save(Sale.reconstitute("legacy-paid", date, seller, customer, lines,
+                List.of(new SalePayment(money("25.00"), date.plusSeconds(1)))));
+
+        var credit = workflow.findCreditSalesByCustomer(CUSTOMER);
+        assertEquals(List.of("partial", "legacy-paid"), credit.stream().map(Sale::getId).toList());
+        assertEquals(money("15.00"), credit.get(0).calculateBalance());
+        assertEquals(money("0.00"), credit.get(1).calculateBalance());
+        assertEquals(money("25.00"), credit.get(1).getPayments().get(0).getAmount());
     }
 
     private static BigDecimal money(String amount) {

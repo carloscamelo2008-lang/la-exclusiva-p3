@@ -277,6 +277,44 @@ class GeneralObligationsPostgresIntegrationTest {
                 statement.summary().grandTotalPending());
     }
 
+    @Test
+    void accountStatementKeepsPaidCreditWithKeyOrLaterLegacyTimestamp() {
+        seedStatementSales();
+        transactions.inTransaction(() -> {
+            for (String suffix : new String[]{"-keyed", "-legacy"}) {
+                String id = prefix + suffix;
+                execute("INSERT INTO sale (id, created_at, seller_id, customer_id) VALUES (?, TIMESTAMP '2026-01-01', ?, ?)",
+                        id, sellerId(), customer);
+                execute("""
+                        INSERT INTO sale_line (sale_id, product_id, presentation_code, quantity,
+                                               units_per_basket_snapshot, unit_price)
+                        VALUES (?, ?, 'UNIT', 1, 24, 25.00)
+                        """, id, prefix);
+            }
+            execute("""
+                    INSERT INTO sale_payment (sale_id, amount, occurred_at, idempotency_key)
+                    VALUES (?, 25.00, TIMESTAMP '2026-01-01', ?),
+                           (?, 25.00, TIMESTAMP '2026-01-01 00:00:01', NULL)
+                    """, prefix + "-keyed", prefix + "-keyed-payment", prefix + "-legacy");
+        });
+        var sales = new SaleRepositoryJdbc(provider, transactions);
+        var reader = new CustomerAccountStatementService(new CustomerService(new CustomerRepositoryJdbc(provider)),
+                sales::findCreditSalesByCustomer, service, authorization, transactions, Clock.systemUTC());
+        var statement = reader.generateForCustomer(session, customer);
+        assertEquals(java.util.List.of(prefix, prefix + "-keyed", prefix + "-legacy"),
+                statement.creditSales().stream().map(CustomerAccountStatement.CreditSale::saleId).toList());
+        var open = statement.creditSales().get(0);
+        assertEquals(money("85.00"), open.pendingBalance());
+        assertEquals(open.createdAt(), open.payments().get(0).getTimestamp());
+        for (var paid : statement.creditSales().subList(1, 3)) {
+            assertEquals(CustomerAccountStatement.CreditSale.Status.PAID, paid.status());
+            assertEquals(money("0.00"), paid.pendingBalance());
+            assertEquals(1, paid.payments().size());
+            assertEquals(money("25.00"), paid.payments().get(0).getAmount());
+        }
+        assertEquals(money("85.00"), statement.summary().grandTotalPending());
+    }
+
     private void seedStatementSales() {
         transactions.inTransaction(() -> {
             execute("INSERT INTO seller (id, name, phone, address) VALUES (?, 'Vendedor prueba', '3001', 'Calle')",
