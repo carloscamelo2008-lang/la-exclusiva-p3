@@ -25,20 +25,30 @@ public record CustomerAccountStatement(String customerId, String customerName, I
 
     public record CreditSale(String saleId, LocalDateTime createdAt, BigDecimal totalAmount,
                              BigDecimal paidAmount, BigDecimal pendingBalance, Status status,
-                             List<SalePayment> payments) {
+                             List<SalePayment> payments, List<CreditSaleLine> items) {
         public enum Status { OPEN, PAID }
 
         public CreditSale {
             payments = List.copyOf(payments);
+            items = List.copyOf(items);
         }
 
         public static CreditSale from(Sale sale) {
             BigDecimal total = sale.calculateTotal();
             BigDecimal paid = sale.calculateTotalPaid();
             BigDecimal pending = total.subtract(paid);
+            List<CreditSaleLine> items = sale.getLines().stream()
+                    .map(line -> new CreditSaleLine(line.getHistoricalProductName(), line.getQuantity(),
+                            line.getPresentation().code(), line.getUnitPrice(), line.getSubtotal()))
+                    .toList();
             return new CreditSale(sale.getId(), sale.getCreatedAt(), total, paid, pending,
-                    pending.signum() == 0 ? Status.PAID : Status.OPEN, sale.getPayments());
+                    pending.signum() == 0 ? Status.PAID : Status.OPEN, sale.getPayments(), items);
         }
+    }
+
+    /** Detalle histórico. productName es null cuando la fuente no guardó el nombre al vender. */
+    public record CreditSaleLine(String productName, int quantity, String presentation,
+                                 BigDecimal unitPrice, BigDecimal subtotal) {
     }
 
     public record HistoricalDebt(BigDecimal pendingBalance, List<GeneralDebtMovement> movements) {

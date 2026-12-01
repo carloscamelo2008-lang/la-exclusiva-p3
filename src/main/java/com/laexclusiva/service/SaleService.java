@@ -21,7 +21,11 @@ import java.util.List;
  * Coordina los casos de uso de ventas y sus abonos.
  *
  * Obtiene productos, clientes y vendedores mediante los servicios correspondientes, registra
- * las ventas en {@link SaleRepository} y coordina con {@link InventoryService} y
+ * las ventas$env:JAVA_HOME = "C:\Program Files\JetBrains\IntelliJ IDEA 2026.1\jbr"
+ * $env:LAEXCLUSIVA_TEST_DB_URL = "jdbc:postgresql://localhost:5432/la_exclusiva_test"
+ * $env:LAEXCLUSIVA_TEST_DB_USER = "postgres"
+ * $env:LAEXCLUSIVA_TEST_DB_PASSWORD = "1234"
+ * & "C:\Program Files\JetBrains\IntelliJ IDEA 2026.1\plugins\maven\lib\maven3\bin\mvn.cmd" clean verify "-Dlaexclusiva.test.postgres.commercialDeployment=true" en {@link SaleRepository} y coordina con {@link InventoryService} y
  * {@link CustomerService} los cambios de existencias y saldo asociados.
  */
 public class SaleService {

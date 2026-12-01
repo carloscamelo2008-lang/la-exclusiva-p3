@@ -566,6 +566,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
                                 resultSet.getString("container_group"));
                         SalePresentation presentation = presentationForCode(
                                 resultSet.getString("presentation_code"));
+                        // El esquema guarda código y precio, pero el nombre solo existe en el catálogo.
                         SaleLine line = SaleLine.reconstitute(product, presentation,
                                 resultSet.getInt("quantity"), resultSet.getBigDecimal("unit_price"),
                                 resultSet.getInt("units_per_basket_snapshot"));
