@@ -49,6 +49,7 @@ public class MainController {
     @FXML private Button btnLogout;
 
     private UserSession currentSession;
+    private PortfolioPaymentRecovery portfolioPaymentRecovery;
     private CustomerService customerService;
     private SellerService sellerService;
     private ProductService productService;
@@ -102,6 +103,7 @@ public class MainController {
     private void handleLogout() {
         UserSession closingSession = currentSession;
         currentSession = null;
+        if (portfolioPaymentRecovery != null) portfolioPaymentRecovery.clear();
         sessionClosed = true;
         disableProtectedNavigation();
         if (collectionDashboard != null) collectionDashboard.clear();
@@ -228,6 +230,9 @@ public class MainController {
             Node portfolioView = loader.load();
             PortfolioController controller = loader.getController();
             controller.setAuthorizationService(authorizationService);
+            controller.setPaymentRecovery(portfolioPaymentRecovery);
+            if (applicationServices != null) applicationServices.generalObligations()
+                    .ifPresent(service -> controller.setGeneralObligationsQuery(service::findByCustomer));
             controller.configure(customerService, salesWorkflow, generalDebtWorkflow, currentSession);
             controller.showPortfolio(authorizationService.execute(currentSession, Permission.VIEW_CUSTOMER,
                     customerService::getAllCustomers));
@@ -381,6 +386,10 @@ public class MainController {
         requireSessionAuthority();
         if (sessionClosed) throw new SecurityException("No se puede reactivar una vista cuya sesión fue cerrada.");
         var principal = authorizationService.currentPrincipal(session);
+        if (currentSession != session || portfolioPaymentRecovery == null) {
+            if (portfolioPaymentRecovery != null) portfolioPaymentRecovery.clear();
+            portfolioPaymentRecovery = new PortfolioPaymentRecovery(session, authorizationService);
+        }
         this.currentSession = session;
 
         String username = applicationServices == null

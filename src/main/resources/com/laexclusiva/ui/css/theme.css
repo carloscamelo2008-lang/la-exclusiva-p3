@@ -132,6 +132,15 @@
 .sales-notice { -fx-text-fill: #654b08; -fx-background-color: #fff6db; -fx-padding: 8;
     -fx-background-radius: 6; }
 
+/* Cartera: saldos separados y detalle de datos existentes, sin nuevas reglas financieras. */
+.portfolio-heading { -fx-text-fill: #103c79; -fx-font-size: 16px; -fx-font-weight: bold; }
+.portfolio-help { -fx-text-fill: #425c7c; }
+.portfolio-summary { -fx-padding: 12; -fx-background-color: #e7f0ff; -fx-background-radius: 10;
+    -fx-border-color: #d8b55b; -fx-border-radius: 10; }
+.portfolio-detail { -fx-text-fill: #193b65; -fx-padding: 10; -fx-background-color: white;
+    -fx-background-radius: 8; }
+.portfolio-status { -fx-text-fill: #193b65; -fx-padding: 8; -fx-background-color: #fff6db;
+    -fx-background-radius: 6; }
 /* Compras guiadas: presentación de cantidades, sin valores financieros. */
 .purchase-title { -fx-font-size: 23px; -fx-font-weight: bold; -fx-text-fill: #103c79; }
 .purchase-heading { -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #103c79; }

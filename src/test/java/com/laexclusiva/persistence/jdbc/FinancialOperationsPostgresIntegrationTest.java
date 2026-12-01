@@ -196,6 +196,33 @@ class FinancialOperationsPostgresIntegrationTest {
     }
 
     @Test
+    void transferInstallmentSurvivesClosedContextAndFreshRepository() {
+        String key = "reload-transfer-" + UUID.randomUUID();
+        sales.registerPayment(saleId, new BigDecimal("10.00"), key, PaymentMethod.TRANSFERENCIA);
+        // withConnection fuera de una transacción cierra su conexión; la nueva composición no reutiliza caché.
+        var fresh = new JdbcConnectionProvider(DatabaseConfig.fromTestEnvironment());
+        var reloaded = new SaleRepositoryJdbc(fresh, new JdbcTransactionManager(fresh)).findById(saleId).orElseThrow();
+        var installment = reloaded.getPayments().stream().filter(p -> p.getAmount().compareTo(new BigDecimal("10.00")) == 0).findFirst().orElseThrow();
+        assertEquals(PaymentMethod.TRANSFERENCIA, installment.getPaymentMethod());
+        assertEquals(null, reloaded.getPayments().get(0).getPaymentMethod(), "No se adivina el medio de pagos iniciales históricos sin enlace individual");
+        sales.registerPayment(saleId, new BigDecimal("10.00"), key, PaymentMethod.TRANSFERENCIA);
+        assertEquals(1, count("SELECT COUNT(*) FROM sale_payment WHERE sale_id = ? AND idempotency_key = ?", saleId, key));
+        assertEquals(1, count("SELECT COUNT(*) FROM cash_movement WHERE source_type = 'SALE_INSTALLMENT' AND source_reference = ?", saleId + ":" + key));
+    }
+
+    @Test
+    void ambiguousConcatenatedReferenceDoesNotInventPaymentMethod() {
+        sales.registerPayment(saleId, new BigDecimal("10.00"), "A:B", PaymentMethod.TRANSFERENCIA);
+        Sale original = sales.findById(saleId);
+        Sale historic = Sale.reconstitute(saleId + ":A", original.getCreatedAt(), original.getSeller(), original.getCustomer(), original.getLines(), List.of());
+        salesRepository.save(historic);
+        salesRepository.appendPayment(historic.getId(), new BigDecimal("10.00"), "B");
+        var payment = salesRepository.findById(saleId).orElseThrow().getPayments().stream()
+                .filter(p -> p.getAmount().compareTo(new BigDecimal("10.00")) == 0).findFirst().orElseThrow();
+        assertEquals(null, payment.getPaymentMethod(), "Dos pares venta/clave comparten referencia: no hay enlace inequívoco");
+    }
+
+    @Test
     void generalPaymentIsIdempotentAuditableAndCannotReduceSalesDebt() {
         assertEquals(new BigDecimal("110.00"), customers.findById(customerId).getBalance());
         assertEquals(new BigDecimal("80.00"), salesDebt.findOutstandingSalesDebt(customerId));
