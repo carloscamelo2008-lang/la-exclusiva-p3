@@ -192,7 +192,8 @@ class IdentityValidationPlanTest {
         assertTrue(workflow.contains("(github.event_name == 'pull_request' && " + gate + ") && 'pr40-account-statement'"));
         assertFalse(workflow.contains("refs/heads/" + branch));
         assertTrue(lab.contains("\"" + branch + "\": \"pr40-account-statement\""));
-        assertTrue(lab.contains("payload[\"number\"] != 40"));
+        assertTrue(lab.contains("\"pr40-account-statement\": 40"));
+        assertTrue(lab.contains("payload[\"number\"] != STATEMENT_PRS[expected_authorization]"));
         assertTrue(lab.contains("event != \"pull_request\" or ENV.get(\"LAEXCLUSIVA_DB_URL\")"));
         assertTrue(lab.contains("checked_out != source_head"));
         assertTrue(lab.contains("unix:///var/run/docker.sock"));
@@ -203,6 +204,26 @@ class IdentityValidationPlanTest {
         assertTrue(runner.contains("\"${LAB_SOURCE_HEAD:-}\" != \"${LAB_VERIFIED_HEAD:-}\""));
         assertTrue(runner.contains("\"${LAB_SCENARIO:-}\" != application"));
         assertTrue(runner.contains("GeneralObligationsPostgresIntegrationTest"));
+    }
+
+    @Test
+    void lineItemsLabRequiresPr41AndBothStatementTestCases() throws Exception {
+        String lab = asset("actions-lab.py");
+        String runner = asset("run-java.sh");
+        String workflow = Files.readString(Path.of(".github/workflows/identity-postgres.yml"));
+        String branch = "feature/jesus-account-statement-line-items";
+        String gate = "github.event.pull_request.number == 41 && github.event.pull_request.head.ref == '" + branch + "'";
+        assertTrue(workflow.contains(gate));
+        assertTrue(workflow.contains("(github.event_name == 'pull_request' && " + gate + ") && 'pr41-line-items'"));
+        assertFalse(workflow.contains("refs/heads/" + branch));
+        assertTrue(lab.contains("\"" + branch + "\": \"pr41-line-items\""));
+        assertTrue(lab.contains("\"pr41-line-items\": 41"));
+        assertTrue(lab.contains("accountStatementDoesNotReplacePersistedLineValuesWithCatalogEdits"));
+        assertTrue(lab.contains("accountStatementKeepsOneSnapshotWhileConcurrentPaymentsCommit"));
+        assertTrue(lab.contains("assert all(totals[key] == 0 for key in (\"failures\", \"errors\", \"skipped\"))"));
+        assertTrue(runner.contains(branch + ":pr41-line-items"));
+        assertTrue(runner.contains("== pr41-line-items && \"${LAB_PR_NUMBER:-}\" != 41"));
+        assertTrue(runner.contains("\"${LAB_SCENARIO:-}\" != application"));
     }
 
     @Test
