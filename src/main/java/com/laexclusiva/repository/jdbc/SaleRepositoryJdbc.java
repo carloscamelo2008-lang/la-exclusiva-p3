@@ -623,7 +623,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
                    AND c.source_reference = p.sale_id || ':' || p.idempotency_key
                    AND c.idempotency_key = 'SALE-INSTALLMENT:' || c.source_reference
                    AND c.amount = p.amount AND c.occurred_at = p.occurred_at
-                   AND c.received_by_user_id IS NOT DISTINCT FROM p.received_by_user_id
+                   AND c.user_id IS NOT DISTINCT FROM p.received_by_user_id
                    AND (SELECT count(*) FROM sale_payment candidate
                         WHERE candidate.idempotency_key IS NOT NULL
                           AND candidate.sale_id || ':' || candidate.idempotency_key = c.source_reference) = 1)
