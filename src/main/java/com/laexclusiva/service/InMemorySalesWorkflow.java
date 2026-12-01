@@ -5,13 +5,16 @@ import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.model.StockRequest;
 import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Adaptador del flujo existente en memoria para las pantallas de venta y cartera. */
 public final class InMemorySalesWorkflow implements SalesWorkflow {
     private final SaleService saleService;
     private final CustomerService customerService;
+    private final Set<String> fullyPaidAtRegistration = new HashSet<>();
     private final Map<PaymentKey, PaymentRequest> paymentsByKey = new HashMap<>();
     private final Map<String, SaleRequestRecord> salesByKey = new HashMap<>();
 
@@ -25,9 +28,9 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
     }
 
     @Override
-    public Sale registerSale(List<StockRequest> lines, String sellerId, String customerId,
+    public synchronized Sale registerSale(List<StockRequest> lines, String sellerId, String customerId,
                             BigDecimal initialPayment) {
-        return saleService.registerSale(lines, sellerId, customerId, initialPayment);
+        return createSale(lines, sellerId, customerId, initialPayment, PaymentMethod.OTRO);
     }
 
     /**
@@ -57,7 +60,7 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
             }
             return saleService.findById(existing.saleId());
         }
-        Sale created = saleService.registerSale(lines, sellerId, customerId, initialPayment, paymentMethod);
+        Sale created = createSale(lines, sellerId, customerId, initialPayment, paymentMethod);
         salesByKey.put(idempotencyKey, new SaleRequestRecord(fingerprint, created.getId(), paymentMethod));
         return created;
     }
@@ -111,6 +114,22 @@ public final class InMemorySalesWorkflow implements SalesWorkflow {
     @Override
     public boolean supportsDurableIdempotency() {
         return false;
+    }
+
+    private Sale createSale(List<StockRequest> lines, String sellerId, String customerId,
+                            BigDecimal initialPayment, PaymentMethod paymentMethod) {
+        Sale sale = saleService.registerSale(lines, sellerId, customerId, initialPayment, paymentMethod);
+        if (customerId != null && sale.calculateBalance().signum() == 0) {
+            fullyPaidAtRegistration.add(sale.getId());
+        }
+        return sale;
+    }
+
+    List<Sale> findCreditSalesByCustomer(String customerId) {
+        return listAll().stream()
+                .filter(sale -> sale.getCustomer() != null && customerId.equals(sale.getCustomer().getId()))
+                .filter(sale -> !fullyPaidAtRegistration.contains(sale.getId()))
+                .toList();
     }
 
     private static void requireKey(String saleId, String idempotencyKey) {
