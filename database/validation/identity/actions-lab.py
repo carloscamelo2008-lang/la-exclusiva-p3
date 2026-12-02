@@ -251,7 +251,7 @@ def start(cycle):
             assert volume["read_only"]
         else:
             assert (expected_authorization == "financial-acceptance"
-                    and volume["type"] == "volume" and volume["source"] == ENV["LAB_POSTGRES_VOLUME"]
+                    and volume["type"] == "volume" and volume["source"] == "postgres-data"
                     and volume["target"] == "/var/lib/postgresql/data"
                     and volume.get("volume", {}).get("nocopy") is True), volume
     assert config["networks"]["isolated"]["internal"]
