@@ -87,3 +87,13 @@ Registro retrospectivo preparado el 22 de noviembre de 2026 a partir de las cons
 - **Resumen de la sugerencia recibida** - Agregar la FK nullable en V117, revalidar la sesión al entrar al flujo, guardar el actor en la cabecera y comprobarlo al reconstruir la venta. Mantener el actor fuera de la huella idempotente.
 - **Qué revisé, acepté, modifiqué o descarté** - El alcance y el contrato de H1 se confirmaron antes de la implementación, según la solicitud. Codex aplicó los cambios y adaptó los fixtures de ventas para usar la autoridad de su aplicación. La revisión humana del diff queda pendiente.
 - **Evidencia de verificación** - En memoria y con dobles JDBC, la ejecución focalizada en Java 17 registró 60 casos, sin fallos ni omisiones. La suite se volvió a ejecutar desde el directorio de trabajo de `develop` con `mvn -o test-compile test`. Surefire registró 1054 casos, con 0 fallos, 0 errores y 83 omitidos. `git diff --check` pasó. En PostgreSQL 18.6 monousuario, Codex ejecutó el SQL de `install.psql` y `application.psql` con sus inclusiones expandidas. Verificó el registro V117, la FK con `ON DELETE RESTRICT`, el actor nulo para una venta anterior a la migración y el rechazo de un actor inexistente. Las conexiones locales fueron denegadas, por lo que las regresiones JDBC con cuentas reales y sesiones concurrentes quedan pendientes de ejecución en el laboratorio de CI.
+
+### PR #45 - Compatibilidad con develop y documentación de V117
+
+- **Fecha** - 2026-12-02.
+- **Herramienta utilizada** - ChatGPT (Codex).
+- **Fase, tarea y rama de Git relacionada** - Revisión de H1 en `feature/sale-actor-persistence` tras la integración de `8352fffc` (PR #44).
+- **Objetivo de la consulta** - Comprobar la compatibilidad de ventas con JavaFX, Cartera y PDF y actualizar el esquema documentado.
+- **Resumen de la sugerencia recibida** - Revisar el vendedor asignado y el actor de sesión en sus puntos de integración, documentar las 21 migraciones vigentes y ensayar V117 sobre una copia aislada de V116.
+- **Qué revisé, acepté, modifiqué o descarté** - Codex revisó los contratos y actualizó las cuatro guías. Esta revisión se limitó a documentación y dejó la revisión humana del diff pendiente.
+- **Evidencia de verificación** - Maven compiló con Java 17 y ejecutó 239 pruebas de contrato, ventas, JavaFX, Cartera y PDF con 0 fallos, 0 errores y 0 omitidas. `git diff --check` pasó. La validación contra PostgreSQL real queda pendiente.

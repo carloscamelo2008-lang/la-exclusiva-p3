@@ -1,6 +1,6 @@
 # Respaldo y recuperación operativa
 
-Esta guía cubre PostgreSQL hasta V116, las fotografías locales de productos y los reportes PDF. El paquete contiene datos comerciales y puede contener estados de cuenta; trátalo como información confidencial.
+Esta guía cubre PostgreSQL hasta V117 (21 migraciones comerciales), las fotografías locales de productos y los reportes PDF. El paquete contiene datos comerciales y puede contener estados de cuenta; trátalo como información confidencial.
 
 ## Antes de crear un respaldo
 
@@ -63,9 +63,18 @@ El laboratorio crea un clúster y una base nuevos en Docker con la imagen Postgr
   -BackupPath 'D:\Respaldos\backup-...'
 ```
 
-La restauración usa `--no-owner --no-privileges --exit-on-error --single-transaction`, comprueba V116, compara conteos y huellas de las filas, valida las referencias y bytes de fotografías y comprueba los hashes de los PDF copiados al área temporal. El límite temporal para los datos PostgreSQL es 4 GiB por omisión; puedes ajustarlo con `-LabStorageGiB` entre 1 y 64 según el espacio que requiera la copia restaurada y la memoria disponible para Docker. El archivo comprimido recibe un área temporal calculada a partir de su tamaño, con un máximo de 64 GiB. Si se agota el espacio, el ensayo falla y no toca bases preexistentes. Registra un JSON de evidencia junto al paquete y elimina el clúster y los archivos temporales que creó. Conserva esa evidencia fuera del repositorio. `NO_EJECUTADA` significa que el paquete no fue restaurado; nunca lo cuentes como éxito. `FALLIDA` requiere investigar y repetir el ensayo después de corregir la causa.
+La restauración usa `--no-owner --no-privileges --exit-on-error --single-transaction`, comprueba el registro de V117, compara conteos y huellas de las filas, valida las referencias y bytes de fotografías y comprueba los hashes de los PDF copiados al área temporal. El límite temporal para los datos PostgreSQL es 4 GiB por omisión; puedes ajustarlo con `-LabStorageGiB` entre 1 y 64 según el espacio que requiera la copia restaurada y la memoria disponible para Docker. El archivo comprimido recibe un área temporal calculada a partir de su tamaño, con un máximo de 64 GiB. Si se agota el espacio, el ensayo falla y no toca bases preexistentes. Registra un JSON de evidencia junto al paquete y elimina el clúster y los archivos temporales que creó. Conserva esa evidencia fuera del repositorio. `NO_EJECUTADA` significa que el paquete no fue restaurado; nunca lo cuentes como éxito. `FALLIDA` requiere investigar y repetir el ensayo después de corregir la causa.
 
 Las huellas de datos usan conteo, XOR y suma de `hashtextextended` por fila para comparar contenido con coste de memoria acotado. Sirven para detectar cambios accidentales durante el respaldo o restauración; no son una firma criptográfica ni sustituyen la protección del manifiesto.
+
+## Ensayo incremental de V116 a V117
+
+Ejecuta este procedimiento exclusivamente sobre una copia de ensayo aislada y con datos ficticios. El verificador de respaldos vigente exige V117. Para obtener la copia inicial, usa un respaldo V116 verificado con las herramientas de esa versión y registra sus conteos y huellas antes del ensayo.
+
+1. Restaura la copia en un clúster dedicado y confirma el servidor, la base de ensayo y el rol instalador. Comprueba que `public.schema_migration` registra las 20 versiones hasta V116, que V117 está ausente y que `public.sale.registered_by_user_id` aún no existe.
+2. Con la aplicación detenida en el entorno de ensayo, ejecuta con `psql -X` y `ON_ERROR_STOP=1` únicamente [V117](../database/migrations/V117__sale_registered_by_user_id.sql). El instalador completo está reservado para esquemas vacíos.
+3. Comprueba que la columna sea `BIGINT` nullable, que la FK apunte a `public.user_account(id)` con `ON DELETE RESTRICT`, que los actores históricos sigan en `NULL` y que los conteos y valores anteriores coincidan con la copia inicial. Tras esas comprobaciones, registra una sola fila en `public.schema_migration` con `version = 'V117'` y `script_name = 'V117__sale_registered_by_user_id.sql'`. Si el DDL queda confirmado y falta el registro, detén el ensayo y verifica el estado antes de registrar la versión o partir de otra copia. Evita volver a ejecutar el DDL.
+4. Confirma las 21 versiones, ejecuta el verificador de arranque y ensaya respaldo y restauración de la copia V117. Conserva la evidencia fuera del repositorio. Cualquier intervención posterior en un entorno comercial requiere su propio procedimiento aprobado.
 
 ## Si se pierde el computador
 
@@ -94,6 +103,8 @@ Presenta como comprobados, incumplidos o pendientes Java 17, PowerShell, utilida
 La lectura solo consulta `schema_migration`; no instala ni cambia versiones. La herramienta no evalúa por sí sola todos los permisos efectivos de Windows; los presenta como pendientes de revisión manual.
 
 ## Evidencia y límites de esta fase
+
+Los resultados de la auditoría original documentados a continuación corresponden a V116 y se conservan como evidencia histórica. La referencia operativa vigente es V117.
 
 La fase comenzó desde `origin/develop` en `fff15de1f2365dac0c33c732fee55c1418158031`. Históricamente, durante esa implementación, el PR #41 de Jesús se integró y `develop` avanzó a `f96c0ec4ab8f20130b34581fab7bdbbab21d5fdd`; entonces se rebasó la rama para conservar V116 y las contribuciones integradas. En la auditoría correctiva, `git fetch origin` confirmó que `origin/develop`, la base del PR #42 y su merge-base estaban en `f96c0ec4ab8f20130b34581fab7bdbbab21d5fdd`, así que no hizo falta merge ni rebase. El PR #42 seguía abierto y sin integrar. Esta corrección actualiza de forma acotada los conteos vigentes en `database/README.md` y `database/migrations/README.md`, que también habían sido editados por el PR #41 ya integrado; no cambia las migraciones ni el código aportado por Jesús. Tampoco altera las reglas de ventas, abonos, caja, cartera ni obligaciones. El área original de `feature/commercial-reports` se dejó intacta.
 
