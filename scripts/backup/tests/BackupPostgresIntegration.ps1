@@ -96,10 +96,9 @@ try {
     if (-not $ready) { throw 'PostgreSQL fuente no quedó listo en 30 segundos.' }
 
     $failedStage = 'instalación de migraciones V001–V115 en el laboratorio'
-    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'mkdir','-p','/tmp/laexclusiva-database') -Operation 'Preparación de migraciones')
-    $databaseSource = (Join-Path $repoRoot 'database') + [System.IO.Path]::DirectorySeparatorChar + '.'
-    [void](Invoke-DockerChecked -Arguments @('cp',$databaseSource,($containerName + ':/tmp/laexclusiva-database/')) -Operation 'Copia de migraciones ficticias')
-    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/tmp/laexclusiva-database/deployment/install.psql') -Operation 'Instalación de migraciones')
+    $databaseSource = Join-Path $repoRoot 'database'
+    [void](Invoke-DockerChecked -Arguments @('cp',$databaseSource,($containerName + ':/tmp/')) -Operation 'Copia de migraciones ficticias')
+    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/tmp/database/deployment/install.psql') -Operation 'Instalación de migraciones')
 
     $fixtureSql = @'
 \set ON_ERROR_STOP on
