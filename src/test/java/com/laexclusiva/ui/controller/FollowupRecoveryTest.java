@@ -282,4 +282,36 @@ class FollowupRecoveryTest {
         });
     }
 
+    @Test void profileWrittenThenArgumentOrSecurityExceptionKeepsManualNoticeWithoutRetry() throws Exception {
+        CollectionsQuerySafetyTest.fx(() -> {
+            for (RuntimeException failure : List.of(new IllegalArgumentException("Respuesta posterior"), new SecurityException("Respuesta posterior"))) {
+                var x = new CollectionsQuerySafetyTest.Fixture();
+                var shared = context(x); var f = view(x, shared);
+                CollectionsQuerySafetyTest.select(x, f, "A");
+                var commitment = x.aDate.plusDays(5);
+                CollectionsQuerySafetyTest.date(f).setValue(commitment);
+                CollectionsQuerySafetyTest.text(f, "noteField").setText("Gestión original de A");
+                x.lostSaveFailure = failure;
+                CollectionsQuerySafetyTest.button(f, "saveProfileButton").fire();
+                assertEquals(1, x.writes); assertEquals(1, x.saveCalls);
+                assertEquals(commitment, x.repository.findProfile("A").orElseThrow().commitmentDate());
+                assertTrue(CollectionsQuerySafetyTest.label(f, "messageLabel").getText().startsWith("Resultado incierto"));
+                var notice = shared.notices().get(0);
+                assertEquals(FollowupRecoveryContext.Status.UNCERTAIN, notice.status());
+                assertEquals("A", notice.customerId());
+                assertEquals("Gestión original de A", notice.profile().note());
+                assertEquals(commitment, notice.profile().commitment());
+                assertTrue(shared.blocksWrites());
+                CollectionsQuerySafetyTest.force(CollectionsQuerySafetyTest.button(f, "saveProfileButton"));
+                var next = view(x, shared);
+                CollectionsQuerySafetyTest.select(x, next, "B");
+                CollectionsQuerySafetyTest.text(next, "noteField").setText("Otra gestión");
+                CollectionsQuerySafetyTest.force(CollectionsQuerySafetyTest.button(next, "saveProfileButton"));
+                assertEquals(List.of(notice), shared.notices());
+                assertEquals(1, x.writes); assertEquals(1, x.saveCalls);
+                assertTrue(CollectionsQuerySafetyTest.button(next, "saveProfileButton").isDisabled());
+            }
+            return null;
+        });
+    }
 }

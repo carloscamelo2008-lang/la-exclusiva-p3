@@ -70,4 +70,44 @@ class IndividualObligationsControllerTest {
         assertEquals(0,new BigDecimal("90").compareTo(x.paid()));
         assertTrue(combo(f).getItems().stream().allMatch(row->row.obligation().customerId().equals("B")));
         assertNull(combo(f).getValue());return null;});}
+    @Test void writtenPaymentThenArgumentOrSecurityExceptionRetainsExactIntentAndOneReceipt() throws Exception { fx(() -> {
+        for (RuntimeException failure : List.of(new IllegalArgumentException("Respuesta posterior"), new SecurityException("Respuesta posterior"))) {
+            var x = new Fixture(); var f = x.view(x.base.worker);
+            combo(f).getSelectionModel().selectFirst(); amount(f).setText("100.00");
+            @SuppressWarnings("unchecked") var method = (ComboBox<PaymentMethod>) f.getNamespace().get("obligationMethod");
+            method.setValue(PaymentMethod.TRANSFERENCIA);
+            var submitted = new java.util.concurrent.atomic.AtomicReference<IndividualObligationsController.Intent>();
+            var field = IndividualObligationsController.class.getDeclaredField("paymentOperation"); field.setAccessible(true);
+            field.set(f.getController(), (java.util.function.Consumer<IndividualObligationsController.Intent>) intent -> {
+                submitted.set(intent);
+                x.service.pay(x.base.worker, intent.obligationId(), intent.amount(), intent.method(), intent.key());
+                throw failure;
+            });
+            pay(f).fire(); var original = submitted.get();
+            assertNotNull(original); assertSame(original, x.recovery.pending());
+            assertEquals("A", original.customerId()); assertEquals(x.a.id(), original.obligationId());
+            assertEquals(new BigDecimal("100.00"), original.amount()); assertEquals(PaymentMethod.TRANSFERENCIA, original.method());
+            assertTrue(message(f).getText().startsWith("Resultado incierto"));
+            assertEquals(0, x.paid().signum());
+            var next = x.view(x.base.worker);
+            assertSame(original, x.recovery.pending());
+            assertTrue(amount(next).isDisabled()); assertTrue(combo(next).isDisabled());
+            amount(next).setText("999.00");
+            @SuppressWarnings("unchecked") var nextMethod = (ComboBox<PaymentMethod>) next.getNamespace().get("obligationMethod");
+            assertTrue(nextMethod.isDisabled()); nextMethod.setValue(PaymentMethod.TARJETA);
+            field.set(next.getController(), (java.util.function.Consumer<IndividualObligationsController.Intent>) intent -> {
+                assertSame(original, intent);
+                x.service.pay(x.base.worker, intent.obligationId(), intent.amount(), intent.method(), intent.key());
+            });
+            pay(next).fire(); assertNull(x.recovery.pending());
+            var payments = x.service.findByCustomer(x.base.admin, "A").individual().get(0).payments();
+            assertEquals(1, payments.size()); assertEquals(original.key(), payments.get(0).idempotencyKey());
+            assertEquals(original.amount(), payments.get(0).amount()); assertEquals(original.method(), payments.get(0).paymentMethod());
+            var cash = x.base.services.authorization().execute(x.base.admin, Permission.VIEW_CASH,
+                    () -> x.base.services.cash().listMovements(null, null, CashCategory.GENERAL_DEBT_PAYMENT));
+            assertEquals(1, cash.size()); assertEquals(0, original.amount().compareTo(cash.get(0).amount()));
+            assertEquals(original.method(), cash.get(0).paymentMethod());
+        }
+        return null;
+    }); }
 }

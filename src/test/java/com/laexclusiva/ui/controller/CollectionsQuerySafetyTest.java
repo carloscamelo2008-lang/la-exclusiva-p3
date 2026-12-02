@@ -29,6 +29,8 @@ class CollectionsQuerySafetyTest {
         String failProfile;
         boolean failHistory,failDashboard,historyAfterSave,dashboardAfterSave,loseSaveResponse,rejectSave;
         int writes;
+        int saveCalls;
+        RuntimeException lostSaveFailure;
         String lastCustomer;
         final LocalDate aDate=LocalDate.now().minusDays(3),bDate=LocalDate.now().plusDays(5);
         Fixture(){
@@ -44,18 +46,20 @@ class CollectionsQuerySafetyTest {
                 if(m.getName().equals("findProfile")&&Objects.equals(args[0],failProfile))throw new IllegalStateException("Consulta interrumpida");
                 if(m.getName().equals("findFollowUps")&&failHistory)throw new IllegalStateException("Historial interrumpido");
                 if(m.getName().equals("findReminders")&&failDashboard)throw new IllegalStateException("Tablero interrumpido");
+                if(m.getName().equals("saveProfile")) saveCalls++;
                 if(m.getName().equals("saveProfile")&&rejectSave)throw new IllegalArgumentException("Entrada rechazada antes de escribir");
                 Object result;try{result=m.invoke(repository,args);}catch(java.lang.reflect.InvocationTargetException e){throw e.getCause();}
                 if(m.getName().equals("saveProfile")){
                     writes++;lastCustomer=((CollectionProfile)args[0]).customerId();
                     failHistory=historyAfterSave;failDashboard=dashboardAfterSave;
+                    if(lostSaveFailure != null)throw lostSaveFailure;
                     if(loseSaveResponse)throw new IllegalStateException("Respuesta perdida después de guardar");
                 }return result;
             });
             TransactionBoundary direct=new TransactionBoundary(){public <T>T inTransaction(java.util.function.Supplier<T> action){return action.get();}};
             assistant=new CollectionAssistantService(services.customers(),services.sales(),services.generalDebt(),faults,new InMemoryAdministrativeAuditRepository(),services.authorization(),new DisabledEmailDeliveryProvider(),new AccountStatementPdfGenerator(),new ColombiaContactWindow(Set.of(),false),direct,Clock.system(ZoneId.of("America/Bogota")),null,false,false);
             assistant.saveProfile(admin,"A",null,CollectionChannel.PHONE,true,true,aDate,"Nota exclusiva A");
-            assistant.saveProfile(admin,"B",null,CollectionChannel.PHONE,true,true,bDate,"Nota exclusiva B");writes=0;
+            assistant.saveProfile(admin,"B",null,CollectionChannel.PHONE,true,true,bDate,"Nota exclusiva B");writes=0;saveCalls=0;
         }
         FXMLLoader view(UserSession actor)throws Exception{
             return view(actor,800,600);
@@ -118,9 +122,9 @@ class CollectionsQuerySafetyTest {
         assertTrue(label(f,"uncertainWriteLabel").getText().contains("cliente A"));assertTrue(button(f,"acknowledgeUncertainButton").isDisabled());
         select(x,f,"A");button(f,"refreshProfileButton").fire();assertFalse(button(f,"acknowledgeUncertainButton").isDisabled());
         button(f,"acknowledgeUncertainButton").fire();assertTrue(button(f,"saveProfileButton").isDisabled());button(f,"refreshProfileButton").fire();force(button(f,"saveProfileButton"));assertEquals(1,x.writes);return null;});}
-    @Test void definitiveRejectionDoesNotBecomeUncertain()throws Exception{fx(()->{
+    @Test void serviceValidationExceptionCannotProveThatNoWriteOccurred()throws Exception{fx(()->{
         var x=new Fixture();var f=x.view(x.admin);select(x,f,"A");text(f,"noteField").setText("Entrada inválida");x.rejectSave=true;button(f,"saveProfileButton").fire();
-        assertEquals(0,x.writes);assertTrue(label(f,"messageLabel").getText().startsWith("Seguimiento rechazado"));assertFalse(label(f,"uncertainWriteLabel").isVisible());return null;});}
+        assertEquals(0,x.writes);assertEquals(1,x.saveCalls);assertTrue(label(f,"messageLabel").getText().startsWith("Resultado incierto"));assertTrue(label(f,"uncertainWriteLabel").isVisible());force(button(f,"saveProfileButton"));assertEquals(1,x.saveCalls);return null;});}
     @Test void currentSelectionMustMatchSuccessfullyQueriedIdentity()throws Exception{fx(()->{
         var x=new Fixture();var f=x.view(x.admin);select(x,f,"A");text(f,"noteField").setText("Borrador de A");
         ((ComboBox<?>)f.getNamespace().get("customerCombo")).setOnAction(null);select(x,f,"B");force(button(f,"saveProfileButton"));assertEquals(0,x.writes);return null;});}
