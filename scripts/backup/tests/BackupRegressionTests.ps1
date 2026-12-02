@@ -108,6 +108,9 @@ function Set-TestDockerEnvironment {
 function Get-TestDockerRunCalls {
     return @($script:State.DockerCalls | Where-Object { $_.Arguments.Count -gt 2 -and $_.Arguments[0] -eq '--host' -and $_.Arguments[2] -eq 'run' })
 }
+function Get-TestDockerPinnedCalls {
+    return @($script:State.DockerCalls | Where-Object { $_.Arguments.Count -gt 2 -and $_.Arguments[0] -eq '--host' })
+}
 $runner = {
     param([string]$FilePath, [string[]]$ArgumentList)
     function New-FakeNativeResult {
@@ -383,11 +386,20 @@ try {
     }
     Invoke-Case 'acepta Docker Desktop por named pipe local de Windows' {
         Reset-FakeState
-        $script:State.DockerContextName = 'desktop-linux'
+        $script:State.DockerContextName = 'default'
         $script:State.DockerEndpoint = 'npipe:////./pipe/docker_engine'
+        $engine = Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Windows -Environment @{ HOME='C:\fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='' }
+        Assert-Equal $engine.Endpoint 'npipe:////./pipe/docker_engine' 'Se acepta el named pipe local estándar de Docker Desktop para Windows'
+        Assert-Equal $engine.ContextName 'default' 'La validación comprueba el endpoint y no confía solo en el nombre del contexto'
+    }
+    Invoke-Case 'acepta desktop-linux con dockerDesktopLinuxEngine' {
+        Reset-FakeState
+        $script:State.DockerContextName = 'desktop-linux'
+        $script:State.DockerEndpoint = 'npipe:////./pipe/dockerDesktopLinuxEngine'
         $engine = Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Windows -Environment @{ HOME='C:\fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='desktop-linux' }
-        Assert-Equal $engine.Endpoint 'npipe:////./pipe/docker_engine' 'Se acepta el named pipe local documentado para Docker Desktop'
-        Assert-Equal $engine.EndpointSource 'context' 'Se registra la fuente efectiva del endpoint'
+        Assert-Equal $engine.ContextName 'desktop-linux' 'Se inspecciona el contexto activo de Docker Desktop'
+        Assert-Equal $engine.Endpoint 'npipe:////./pipe/dockerDesktopLinuxEngine' 'Se acepta el named pipe local para el motor Linux de Docker Desktop'
+        Assert-Equal $engine.EndpointSource 'context' 'El endpoint efectivo proviene del contexto seleccionado'
     }
     Invoke-Case 'rechaza contexto remoto aunque se llame default' {
         Reset-FakeState
@@ -411,6 +423,11 @@ try {
         Reset-FakeState
         $script:State.DockerEndpoint = 'unix:///tmp/arbitrary-docker.sock'
         Assert-Throws { Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='' } } 'Un socket ajeno a las ubicaciones locales admitidas debe rechazarse'
+    }
+    Invoke-Case 'rechaza named pipes de Windows arbitrarios' {
+        Reset-FakeState
+        $script:State.DockerEndpoint = 'npipe:////./pipe/dockerEngineOther'
+        Assert-Throws { Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Windows -Environment @{ HOME='C:\fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='' } } 'Solo se aceptan los dos named pipes locales reconocidos'
     }
     Invoke-Case 'cambio de contexto entre validación y ejecución no redirige el motor fijado' {
         Reset-FakeState
@@ -508,6 +525,26 @@ try {
         $restoreCall = @($script:State.DockerCalls | Where-Object { $_.Arguments -contains '--single-transaction' })[0].Arguments
         foreach ($safe in @('--no-owner','--no-privileges','--exit-on-error','--single-transaction')) { Assert-True ($restoreCall -contains $safe) ('Falta opción segura ' + $safe) }
         foreach ($unsafe in @('--clean','--create','dropdb')) { Assert-True ($restoreCall -notcontains $unsafe) ('No debe usar opción destructiva ' + $unsafe) }
+    }
+    Invoke-Case 'desktop-linux conserva dockerDesktopLinuxEngine en info, run, exec y stop' {
+        Reset-FakeState
+        $script:State.ExistingLabDatabase = '0'
+        $script:State.DockerContextName = 'desktop-linux'
+        $script:State.DockerEndpoint = 'npipe:////./pipe/dockerDesktopLinuxEngine'
+        $engine = Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Windows -Environment @{ HOME='C:\fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='desktop-linux' }
+        $evidence = Join-Path $script:TestRoot 'restore-evidence-desktop-linux.json'
+        $result = Invoke-LaExclusivaRestoreLab -BackupPath $bundle.BackupPath -DockerPath $script:FakeTools.docker -ValidatedDockerEngine $engine -EvidencePath $evidence
+        Assert-Equal $result.Status 'APROBADA' ('El ensayo simulado con desktop-linux debe completar: ' + ($result.Issues -join '; '))
+        Assert-True $result.CleanupSucceeded 'Se confirma limpieza con el motor fijado de desktop-linux'
+        Assert-Equal $script:State.StopCalls 1 'El contenedor de desktop-linux se detiene'
+        $pinnedCalls = Get-TestDockerPinnedCalls
+        Assert-True ($pinnedCalls.Count -gt 5) 'Las operaciones del ensayo usan el endpoint fijado'
+        foreach ($call in $pinnedCalls) { Assert-Equal $call.Arguments[1] 'npipe:////./pipe/dockerDesktopLinuxEngine' 'No se sustituye el endpoint de desktop-linux' }
+        $subcommands = @($pinnedCalls | ForEach-Object { [string]$_.Arguments[2] })
+        foreach ($expected in @('info','image','run','exec','stop')) { Assert-True ($subcommands -contains $expected) ('Falta la operación Docker fijada: ' + $expected) }
+        foreach ($environment in $script:State.DockerPinnedEnvironments) {
+            Assert-True ([string]::IsNullOrEmpty($environment.DockerHost) -and [string]::IsNullOrEmpty($environment.DockerContext)) 'No se heredan selectores de motor durante las operaciones fijadas'
+        }
     }
     Invoke-Case 'la restauración se rechaza si una huella de filas no coincide' {
         Reset-FakeState

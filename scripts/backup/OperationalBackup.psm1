@@ -707,7 +707,7 @@ function Test-BackupDockerLocalEndpoint {
     param([Parameter(Mandatory)][string]$Endpoint, [Parameter(Mandatory)][string]$Platform, [hashtable]$Environment)
     if ([string]::IsNullOrWhiteSpace($Endpoint) -or $Endpoint -match '[\x00-\x20\x7f]') { return $false }
     if ($Platform -eq 'Windows') {
-        return $Endpoint -match '(?i)^npipe:////\./pipe/docker_engine$'
+        return $Endpoint -match '(?i)^npipe:////\./pipe/(docker_engine|dockerDesktopLinuxEngine)$'
     }
     if ($Platform -ne 'Linux' -or -not $Endpoint.StartsWith('unix://', [System.StringComparison]::Ordinal)) { return $false }
     $path = $Endpoint.Substring('unix://'.Length)
