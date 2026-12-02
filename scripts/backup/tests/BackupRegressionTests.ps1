@@ -81,12 +81,12 @@ function Reset-FakeState {
     $script:State.StopCalls = 0
     $script:State.DockerCalls = @()
 }
-function New-FakeNativeResult {
-    param([int]$ExitCode = 0, [string]$Output = '')
-    return [pscustomobject]@{ ExitCode = $ExitCode; Output = $Output }
-}
 $runner = {
     param([string]$FilePath, [string[]]$ArgumentList)
+    function New-FakeNativeResult {
+        param([int]$ExitCode = 0, [string]$Output = '')
+        return [pscustomobject]@{ ExitCode = $ExitCode; Output = $Output }
+    }
     $toolName = [System.IO.Path]::GetFileName($FilePath).ToLowerInvariant()
     if ($toolName -eq 'psql.exe') {
         if ($ArgumentList -contains '--version') { return New-FakeNativeResult -Output 'psql (PostgreSQL) 18.6' }
