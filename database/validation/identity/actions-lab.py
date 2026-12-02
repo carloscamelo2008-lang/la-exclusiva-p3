@@ -25,6 +25,7 @@ AUTHORIZED_BRANCHES = {
     "feature/jesus-db-deployment": "pr30-deployment",
     "feature/commercial-transformation": "pr31-commercial",
     "feature/commercial-reports": "pr33-reports",
+    "feature/ui-individual-debts": "pr36-portfolio",
     "feature/jesus-general-obligations": "pr37-obligations",
     "feature/jesus-commercial-startup": "pr39-startup",
     "feature/jesus-consistent-account-statement": "pr40-account-statement",
@@ -60,6 +61,32 @@ if event == "pull_request":
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
+if expected_authorization == "pr36-portfolio":
+    source_head = ENV.get("LAB_SOURCE_HEAD", "")
+    pr = payload.get("pull_request", {}) if event == "pull_request" else {}
+    if (event != "pull_request" or not re.fullmatch(r"[0-9a-f]{40}", source_head)
+            or payload.get("number") != 36 or pr.get("number") != 36
+            or pr.get("state") != "open"
+            or ENV.get("GITHUB_REF") != "refs/pull/36/merge"
+            or pr.get("base", {}).get("ref") != "develop"
+            or pr.get("base", {}).get("repo", {}).get("full_name") != ENV["GITHUB_REPOSITORY"]
+            or pr.get("head", {}).get("repo", {}).get("fork") is not False):
+        raise SystemExit("El laboratorio requiere el PR 36 abierto y sus referencias exactas.")
+    if any(ENV.get(key) for key in ("LAEXCLUSIVA_DB_URL", "LAEXCLUSIVA_TEST_DB_URL",
+                                   "LAEXCLUSIVA_DB_USER", "LAEXCLUSIVA_DB_PASSWORD",
+                                   "LAEXCLUSIVA_LAB_SECRET_FILE", "PGHOST", "PGPORT", "PGDATABASE",
+                                   "PGUSER", "PGPASSWORD", "PGSERVICE", "PGSERVICEFILE", "PGPASSFILE")):
+        raise SystemExit("No se admiten destinos ni credenciales externos en el laboratorio del PR 36.")
+    checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if checked_out != source_head:
+        raise SystemExit("El checkout no coincide con el HEAD autorizado del PR 36.")
+    context = subprocess.check_output(["docker", "context", "show"], cwd=ROOT, text=True).strip()
+    endpoint = json.loads(subprocess.check_output(
+        ["docker", "context", "inspect", "default"], cwd=ROOT, text=True))[0]["Endpoints"]["docker"]["Host"]
+    if context != "default" or endpoint != "unix:///var/run/docker.sock":
+        raise SystemExit("El laboratorio requiere el Docker local del runner.")
+    ENV.update(LAB_PR_NUMBER="36", LAB_VERIFIED_HEAD=checked_out,
+               LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
 if expected_authorization == "pr39-startup" or expected_authorization in STATEMENT_PRS:
     pr_number = str(STATEMENT_PRS.get(expected_authorization, 39))
     if expected_authorization in STATEMENT_PRS and (event != "pull_request" or ENV.get("LAEXCLUSIVA_DB_URL")
@@ -354,6 +381,11 @@ def main():
     save("incomplete-schema.log", psql(["database/validation/identity/incomplete.psql"]).stdout)
     java_tests("incomplete")
     cleanup()
+    if expected_authorization == "pr36-portfolio":
+        start("commercial")
+        save("commercial-schema.log", psql(["database/deployment/install.psql"]).stdout)
+        java_tests("commercial")
+        cleanup()
     if expected_authorization in ("pr30-deployment", "pr31-commercial", "pr37-obligations", "pr39-startup"):
         start("commercial")
         save("commercial-schema.log", psql(["database/deployment/install.psql"]).stdout)

@@ -45,6 +45,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Regresiones visuales de permisos de caja y separación de la cartera financiera. */
 class FinancialControllersTest {
     private static final IdentityTestFixture IDENTITY = new IdentityTestFixture();
+    private static java.util.function.BiFunction<UserSession, String, com.laexclusiva.model.CustomerGeneralObligations> historicalQuery(ApplicationServices services) {
+        var query = com.laexclusiva.service.CustomerGeneralObligationService.inMemory(
+                (com.laexclusiva.service.InMemoryCustomerGeneralDebtWorkflow) services.generalDebt(),
+                java.time.Clock.systemUTC(), IDENTITY.authorization());
+        return query::findByCustomer;
+    }
 
     @BeforeAll
     static void startJavaFx() {
@@ -293,6 +299,7 @@ class FinancialControllersTest {
             FXMLLoader loader = load("portfolio_view.fxml");
             PortfolioController controller = loader.getController();
             UncertainGeneralDebtWorkflow generalDebt = new UncertainGeneralDebtWorkflow(services.generalDebt());
+            controller.setGeneralObligationsQuery(historicalQuery(services));
             controller.configure(services.customers(), services.sales(), generalDebt, adminSession());
             controller.showPortfolio(services.customers().getAllCustomers());
 
@@ -348,6 +355,7 @@ class FinancialControllersTest {
             RefreshFailingGeneralDebtWorkflow generalDebt =
                     new RefreshFailingGeneralDebtWorkflow(services.generalDebt());
             FXMLLoader loader = load("portfolio_view.fxml");
+            ((PortfolioController) loader.getController()).setGeneralObligationsQuery(historicalQuery(services));
             ((PortfolioController) loader.getController()).configure(services.customers(), services.sales(),
                     generalDebt, adminSession());
             ((PortfolioController) loader.getController()).showPortfolio(services.customers().getAllCustomers());
@@ -385,6 +393,7 @@ class FinancialControllersTest {
             RefreshFailingGeneralDebtWorkflow generalDebt =
                     new RefreshFailingGeneralDebtWorkflow(services.generalDebt());
             FXMLLoader loader = load("portfolio_view.fxml");
+            ((PortfolioController) loader.getController()).setGeneralObligationsQuery(historicalQuery(services));
             ((PortfolioController) loader.getController()).configure(services.customers(), services.sales(),
                     generalDebt, adminSession());
             ((PortfolioController) loader.getController()).showPortfolio(services.customers().getAllCustomers());

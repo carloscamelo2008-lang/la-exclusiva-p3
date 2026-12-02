@@ -292,4 +292,31 @@ class IdentityValidationPlanTest {
         assertFalse(AccountInstancePostgresIntegrationTest.expectedSellerPredicate("active = true OR seller_id IS NOT NULL"));
         assertFalse(AccountInstancePostgresIntegrationTest.expectedSellerPredicate("active = true AND seller_id IS NOT NULL OR true"));
     }
+    @Test
+    void portfolioLaboratoryIsLimitedToPr36AndKeepsFinancialAndStartupSuites() throws Exception {
+        String workflow = Files.readString(Path.of(".github/workflows/identity-postgres.yml"));
+        String lab = asset("actions-lab.py");
+        String runner = asset("run-java.sh");
+        assertTrue(workflow.contains("github.event.pull_request.number == 36 &&"));
+        assertTrue(workflow.contains("github.ref == 'refs/pull/36/merge'"));
+        assertFalse(workflow.substring(workflow.indexOf("  push:"), workflow.indexOf("  pull_request:")).contains("ui-individual-debts"));
+        assertFalse(workflow.contains("pull_request_target"));
+        assertTrue(workflow.contains("persist-credentials: false"));
+        assertTrue(workflow.contains("test-pr36-authorization.py"));
+        assertTrue(workflow.contains("if: always()"));
+        assertTrue(lab.contains("payload.get(\"number\") != 36"));
+        assertTrue(lab.contains("pr.get(\"state\") != \"open\""));
+        assertTrue(lab.contains("ENV.get(\"GITHUB_REF\") != \"refs/pull/36/merge\""));
+        assertTrue(lab.contains("El checkout no coincide con el HEAD autorizado del PR 36."));
+        assertTrue(lab.contains("endpoint != \"unix:///var/run/docker.sock\""));
+        assertTrue(lab.contains("LAB_PR_NUMBER=\"36\", LAB_VERIFIED_HEAD=checked_out"));
+        assertTrue(runner.contains("feature/ui-individual-debts:pr36-portfolio"));
+        assertTrue(runner.contains("El laboratorio requiere el HEAD verificado del PR 36"));
+        assertTrue(runner.contains("FinancialOperationsPostgresIntegrationTest"));
+        assertTrue(runner.contains("GeneralObligationsPostgresIntegrationTest"));
+        assertTrue(runner.contains("JdbcSalesWorkflowPostgresIntegrationTest"));
+        assertTrue(runner.contains("PostgresStartupVerifierIntegrationTest,CommercialBootstrapPostgresIntegrationTest"));
+        assertTrue(lab.contains("executed == expected_suites"));
+        assertTrue(lab.contains("all(totals[key] == 0 for key in (\"failures\", \"errors\", \"skipped\"))"));
+    }
 }
