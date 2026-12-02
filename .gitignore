@@ -72,6 +72,13 @@ desktop.ini
 postgres-data/
 postgresql-data/
 
+# La Exclusiva operational backups and restore evidence (never version commercial data)
+/backups/
+/respaldos/
+**/database.dump
+**/restore-evidence-*.json
+**/.partial-*/
+
 # Runtime data files; keep curated examples under data/seed-*.csv
 data/*.csv
 data/*.dat
