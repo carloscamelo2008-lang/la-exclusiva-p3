@@ -63,6 +63,7 @@ public class MainController {
     private ApplicationServices applicationServices;
     private boolean sessionClosed;
     private FollowupRecoveryContext followupRecovery;
+    private final IndividualObligationsController.Recovery obligationRecovery = new IndividualObligationsController.Recovery();
 
     public void setCustomerService(CustomerService customerService) {
         this.customerService = customerService;
@@ -112,6 +113,7 @@ public class MainController {
         UserSession closingSession = currentSession;
         currentSession = null;
         if (portfolioPaymentRecovery != null) portfolioPaymentRecovery.clear();
+        obligationRecovery.clear();
         sessionClosed = true;
         disableProtectedNavigation();
         if (collectionDashboard != null) collectionDashboard.clear();
@@ -241,6 +243,8 @@ public class MainController {
             controller.setPaymentRecovery(portfolioPaymentRecovery);
             if (applicationServices != null) applicationServices.generalObligations()
                     .ifPresent(service -> controller.setGeneralObligationsQuery(service::findByCustomer));
+            if (applicationServices != null) applicationServices.generalObligations().ifPresent(service ->
+                    controller.setIndividualObligations(service, obligationRecovery, currentSession, authorizationService));
             controller.configure(customerService, salesWorkflow, generalDebtWorkflow, currentSession);
             controller.showPortfolio(authorizationService.execute(currentSession, Permission.VIEW_CUSTOMER,
                     customerService::getAllCustomers));
@@ -407,6 +411,7 @@ public class MainController {
         var principal = authorizationService.currentPrincipal(session);
         if (currentSession != session || portfolioPaymentRecovery == null) {
             if (portfolioPaymentRecovery != null) portfolioPaymentRecovery.clear();
+        obligationRecovery.clear();
             portfolioPaymentRecovery = new PortfolioPaymentRecovery(session, authorizationService);
         }
         this.currentSession = session;

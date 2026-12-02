@@ -112,6 +112,7 @@
             <TableColumn fx:id="generalDebtDescriptionColumn" text="Descripción" prefWidth="250.0" />
         </columns>
     </TableView>
+    <fx:include fx:id="individualObligations" source="individual_obligations_view.fxml" />
     <Label fx:id="modeLabel" wrapText="true" />
 </VBox>
 </content></ScrollPane>

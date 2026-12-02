@@ -89,6 +89,15 @@ public class PortfolioController {
     private CustomerService customerService;
     private SalesWorkflow salesWorkflow;
     private CustomerGeneralDebtWorkflow generalDebtWorkflow;
+    @FXML private IndividualObligationsController individualObligationsController;
+
+    /** Inyecta el servicio existente de pagos dirigidos y su contexto de la sesión del menú. */
+    public void setIndividualObligations(com.laexclusiva.service.CustomerGeneralObligationService service,
+                                         IndividualObligationsController.Recovery recovery, UserSession actor,
+                                         AuthorizationService authorization) {
+        individualObligationsController.configure(service, authorization, actor, recovery, this::handleRefreshPortfolio);
+    }
+
     private java.util.function.BiFunction<UserSession, String, com.laexclusiva.model.CustomerGeneralObligations> generalObligationsQuery;
     private BigDecimal displayedHistoricalBalance;
 
@@ -287,6 +296,7 @@ public class PortfolioController {
         customerCombo.setValue(selected);
         updatingView = false;
         if (selected == null) {
+            if (individualObligationsController != null) individualObligationsController.clear();
             salesTable.getItems().clear();
             if (generalDebtMovementsTable != null) generalDebtMovementsTable.getItems().clear();
             salesDebtLabel.setText("Deuda de ventas: —");
@@ -547,6 +557,7 @@ public class PortfolioController {
         selectedCustomerLabel.setText(selected == null ? "Seleccione un cliente."
                 : selected.getName() + " · " + selected.getId());
         if (selected == null) {
+            if (individualObligationsController != null) individualObligationsController.clear();
             salesTable.getItems().clear();
             generalDebtMovementsTable.getItems().clear();
             showSaleDetails(null);
@@ -610,6 +621,7 @@ public class PortfolioController {
                 generalDebtMovementsTable.setPlaceholder(new Label("Historial general no conectado."));
             }
             lastQuerySucceeded = true;
+            if (individualObligationsController != null) individualObligationsController.showCustomer(selected.getId());
             refreshPaymentPresentation();
             return true;
         } catch (RuntimeException failure) {
@@ -621,6 +633,7 @@ public class PortfolioController {
     }
 
     private void clearPortfolioView() {
+        if (individualObligationsController != null) individualObligationsController.clear();
         updatingView = true;
         portfolioTable.getItems().clear();
         salesTable.getItems().clear();
