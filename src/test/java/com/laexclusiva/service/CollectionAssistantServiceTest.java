@@ -174,7 +174,7 @@ class CollectionAssistantServiceTest {
             assertTrue(text.contains("Abono " + TODAY.minusDays(1)));
             assertTrue(text.contains("Deuda general"));
             assertTrue(text.contains("Saldo total actualizado"));
-            assertTrue(text.contains("no es factura electronica DIAN"));
+            assertTrue(text.contains("Documento informativo. No equivale a factura electrónica."));
             assertTrue(text.contains("Los pagos incluidos constan como registrados"));
             assertFalse(text.toLowerCase(java.util.Locale.ROOT).contains("correo no registra"));
             assertFalse(text.toLowerCase(java.util.Locale.ROOT).contains("correo"));
@@ -578,6 +578,29 @@ class CollectionAssistantServiceTest {
                 new BigDecimal(amount), date.atTime(9, 0), "OTRA", "Cargo ficticio", "key-" + id);
     }
 
+    @Test void informationalProjectionIsFilteredAndBoundToCustomerForWorker() {
+        Fixture fixture = new Fixture(new FakeEmail(false, false), true, true, "configured-key");
+        fixture.customer("A", "100.00", List.of());
+        fixture.customer("B", "50.00", List.of());
+        fixture.setProfile("A", TODAY.plusDays(2));
+        fixture.setProfile("B", TODAY.plusDays(4));
+        var information = fixture.service.statementInformation(fixture.worker.session(), "A");
+        assertEquals("A", information.customerId());
+        assertEquals(TODAY.plusDays(2), information.commitmentDate());
+        assertEquals("configured-key", information.paymentKey());
+        assertThrows(SecurityException.class, () -> fixture.service.profile(fixture.worker.session(), "A"));
+        fixture.worker.session().invalidate();
+        assertThrows(SecurityException.class, () -> fixture.service.statementInformation(fixture.worker.session(), "A"));
+    }
+
+    @Test void informationalProjectionNeverExposesAnUnverifiedBusinessKey() {
+        for (boolean owner : new boolean[]{false, true}) for (boolean verified : new boolean[]{false, true}) {
+            Fixture fixture = new Fixture(new FakeEmail(false, false), owner, verified, "fixture-key");
+            var result = fixture.service.statementInformation(fixture.admin.session(), "A");
+            assertEquals(owner && verified ? "fixture-key" : null, result.paymentKey());
+        }
+    }
+
     private static final class Fixture {
         private final IdentityTestFixture identity = new IdentityTestFixture();
         private final IdentityTestFixture.IssuedUser admin = identity.issue(UserRole.ADMINISTRATOR);
@@ -715,4 +738,44 @@ class CollectionAssistantServiceTest {
             @Override public <T> T inTransaction(java.util.function.Supplier<T> operation) { return operation.get(); }
         };
     }
+    @Test
+    void informationalCommitmentIsBoundToTheRequestedCustomerForBothAuthorizedRoles() throws Exception {
+        Fixture fixture = new Fixture(new FakeEmail(false, false), true, true, "fixture-verified-business-key");
+        fixture.customer("information-A", "100.00", List.of());
+        fixture.customer("information-B", "200.00", List.of());
+        fixture.service.saveProfile(fixture.admin.session(), "information-A", null, CollectionChannel.PHONE,
+                true, true, TODAY.plusDays(4), "ADMINISTRATIVE-NOTE-MUST-NOT-APPEAR");
+        fixture.service.saveProfile(fixture.admin.session(), "information-B", null, CollectionChannel.PHONE,
+                true, true, TODAY.plusDays(11), "OTHER-CUSTOMER-NOTE-MUST-NOT-APPEAR");
+        for (var actor : List.of(fixture.admin.session(), fixture.worker.session())) {
+            try (var document = Loader.loadPDF(fixture.service.statementPdf(actor, "information-A"))) {
+                String text = new PDFTextStripper().getText(document);
+                assertTrue(text.contains("Cliente: Cliente information-A (information-A)"));
+                assertTrue(text.contains("Compromiso de pago: " + TODAY.plusDays(4)));
+                assertFalse(text.contains(TODAY.plusDays(11).toString()));
+                assertTrue(text.contains("fixture-verified-business-key"));
+                assertFalse(text.contains("ADMINISTRATIVE-NOTE-MUST-NOT-APPEAR"));
+                assertFalse(text.contains("OTHER-CUSTOMER-NOTE-MUST-NOT-APPEAR"));
+                assertTrue(text.contains("Saldo total actualizado: COP $ 100,00"));
+            }
+        }
+        assertThrows(SecurityException.class, () -> fixture.service.profile(fixture.worker.session(), "information-A"));
+    }
+
+    @Test
+    void businessPaymentKeyIsNeverExposedWithoutBothExistingVerificationFlags() throws Exception {
+        String marker = "fixture-business-key-not-a-real-destination";
+        for (boolean owner : List.of(false, true)) for (boolean verified : List.of(false, true)) {
+            Fixture fixture = new Fixture(new FakeEmail(false, false), owner, verified, marker);
+            fixture.customer("information-key", "100.00", List.of());
+            for (var actor : List.of(fixture.admin.session(), fixture.worker.session())) {
+                try (var document = Loader.loadPDF(fixture.service.statementPdf(actor, "information-key"))) {
+                    String text = new PDFTextStripper().getText(document);
+                    assertEquals(owner && verified, text.contains(marker));
+                    assertTrue(text.contains("Saldo total actualizado: COP $ 100,00"));
+                }
+            }
+        }
+    }
+
 }

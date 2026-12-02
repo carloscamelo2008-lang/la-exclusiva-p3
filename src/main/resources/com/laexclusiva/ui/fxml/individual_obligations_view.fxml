@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.laexclusiva.ui.controller.IndividualObligationsController" spacing="8" minWidth="0">
+ <Label text="5. Obligaciones individuales y abonos dirigidos" wrapText="true" styleClass="portfolio-heading"/>
+ <Label text="Seleccione la obligación exacta. Sus pagos permanecen separados de ventas y deuda histórica." wrapText="true" styleClass="portfolio-help"/>
+ <ComboBox fx:id="obligationCombo" promptText="Seleccione una obligación" maxWidth="Infinity" accessibleText="Obligación individual del cliente"/>
+ <TableView fx:id="obligationPayments" minWidth="0" minHeight="120" prefHeight="145">
+  <columns><TableColumn fx:id="obligationPaymentDate" text="Fecha y hora" prefWidth="150"/><TableColumn fx:id="obligationPaymentAmount" text="Abono (COP)" prefWidth="150"/><TableColumn fx:id="obligationPaymentMethod" text="Medio de pago" prefWidth="140"/></columns>
+ </TableView>
+ <FlowPane hgap="8" vgap="8"><VBox spacing="3"><Label text="Importe del abono (COP)" labelFor="${obligationAmount}"/><TextField fx:id="obligationAmount" promptText="Importe (COP)" prefWidth="170"/></VBox><VBox spacing="3"><Label text="Medio de pago" labelFor="${obligationMethod}"/><ComboBox fx:id="obligationMethod" accessibleText="Medio del abono dirigido" prefWidth="170"/></VBox></FlowPane>
+ <Label fx:id="obligationSummary" wrapText="true" styleClass="portfolio-detail"/>
+ <Button fx:id="obligationPay" text="Abonar a esta obligación" onAction="#handlePayObligation"/>
+ <Label fx:id="obligationMessage" wrapText="true" styleClass="portfolio-status"/>
+</VBox>
