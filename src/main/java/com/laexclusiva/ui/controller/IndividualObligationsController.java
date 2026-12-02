@@ -180,13 +180,30 @@ public final class IndividualObligationsController {
                         || obligationCombo.getValue().obligation().id() != intent.obligationId()) throw new IllegalArgumentException();
                 recovery.begin(intent);
             }
-            obligationPay.setDisable(true);
-            paymentOperation.accept(intent);
-        } catch (RuntimeException failure) {
-            if (failure instanceof SecurityException) recovery.clear();
-            else if (failure instanceof IllegalArgumentException) recovery.resolved();
-            obligationMessage.setText(failure instanceof SecurityException ? "Sesión o permiso no vigente. No se puede abonar."
+        } catch (RuntimeException validationFailure) {
+            // Todavía no se ha invocado la escritura. Nunca sustituir una intención anterior.
+            if (validationFailure instanceof SecurityException) recovery.clear();
+            obligationMessage.setText(validationFailure instanceof SecurityException ? "Sesión o permiso no vigente. No se puede abonar."
                     : recovery.pending() == null ? "Abono rechazado. Revise el importe y la obligación."
+                    : "Resultado incierto. Conserve la referencia y recupere el mismo abono; no inicie otro.");
+            present(); return;
+        }
+        obligationPay.setDisable(true);
+        try {
+            paymentOperation.accept(intent);
+        } catch (RuntimeException unconfirmedResult) {
+            // Desde la invocación, el tipo de excepción no demuestra rollback ni ausencia de pago.
+            // Solo una revalidación independiente que confirme revocación puede cerrar el contexto.
+            boolean revoked = false;
+            try {
+                recovery.bind(session, authorization);
+                authorization.execute(session, Permission.REGISTER_PAYMENT, () -> { });
+            } catch (SecurityException invalidSession) {
+                recovery.clear(); revoked = true;
+            } catch (RuntimeException unavailable) {
+                // Un fallo de consulta de autorización tampoco elimina la intención original.
+            }
+            obligationMessage.setText(revoked ? "Sesión o permiso no vigente. No se puede recuperar el abono."
                     : "Resultado incierto. Conserve la referencia y recupere el mismo abono; no inicie otro.");
             present(); return;
         }
