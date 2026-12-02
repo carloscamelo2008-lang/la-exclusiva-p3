@@ -10,13 +10,16 @@ if ($null -eq $dockerCommand) {
     exit 3
 }
 $dockerPath = $dockerCommand.Source
-$dockerInfo = @(& $dockerPath info --format '{{.ServerVersion}}' 2>&1)
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace([string]::Join(' ', $dockerInfo))) {
-    Write-Output 'NO_EJECUTADA: el motor Docker no está disponible; no se usó una instancia PostgreSQL existente.'
+$dockerEngine = $null
+try {
+    $dockerEngine = Resolve-BackupDockerEngine -DockerPath $dockerPath
+    $dockerInfo = Invoke-BackupDockerCheckedCommand -DockerPath $dockerPath -DockerEngine $dockerEngine -ArgumentList @('info','--format','{{.ServerVersion}}') -Operation 'Inspección del motor Docker local'
+} catch {
+    Write-Output 'NO_EJECUTADA: el contexto o endpoint Docker local no se pudo verificar; no se usó una instancia PostgreSQL existente.'
     exit 3
 }
-$imageInfo = @(& $dockerPath image inspect $postgresImage --format '{{.Id}}' 2>&1)
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace([string]::Join('', $imageInfo))) {
+$imageInfo = Invoke-BackupDockerNativeCommand -DockerPath $dockerPath -DockerEngine $dockerEngine -ArgumentList @('image','inspect',$postgresImage,'--format','{{.Id}}')
+if ($imageInfo.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace([string]$imageInfo.Output)) {
     Write-Output 'NO_EJECUTADA: la imagen PostgreSQL fijada por digest no está disponible localmente; no se descargó automáticamente.'
     exit 3
 }
@@ -43,16 +46,7 @@ $fakeTools = @{}
 
 function Invoke-DockerChecked {
     param([Parameter(Mandatory)][string[]]$Arguments, [Parameter(Mandatory)][string]$Operation)
-    $output = @(& $script:IntegrationDockerPath @Arguments 2>&1)
-    $code = [int]$LASTEXITCODE
-    $text = [string]::Join([Environment]::NewLine, @($output | ForEach-Object { $_.ToString() }))
-    if ($code -ne 0) {
-        $detail = $text.Trim()
-        if ($detail.Length -gt 1600) { $detail = $detail.Substring($detail.Length - 1600) }
-        if ([string]::IsNullOrWhiteSpace($detail)) { $detail = 'El proceso no devolvió diagnóstico.' }
-        throw ($Operation + ' falló (código ' + $code + '): ' + $detail)
-    }
-    return $text
+    return Invoke-BackupDockerCheckedCommand -DockerPath $script:IntegrationDockerPath -DockerEngine $script:IntegrationDockerEngine -ArgumentList $Arguments -Operation $Operation
 }
 function Assert-IntegrationTreeNoLinks {
     param([Parameter(Mandatory)][string]$Directory)
@@ -67,6 +61,7 @@ function Assert-IntegrationTreeNoLinks {
 
 try {
     $script:IntegrationDockerPath = $dockerPath
+    $script:IntegrationDockerEngine = $dockerEngine
     New-Item -ItemType Directory -Path $imageDirectory,$reportDirectory,$backupDirectory,$toolDirectory -ErrorAction Stop | Out-Null
     $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/jWYAAAAASUVORK5CYII=')
     $memory = New-Object System.IO.MemoryStream(,$png)
@@ -89,8 +84,8 @@ try {
     $containerStarted = $true
     $ready = $false
     for ($attempt = 0; $attempt -lt 60; $attempt++) {
-        $probe = @(& $dockerPath exec $containerName pg_isready -h 127.0.0.1 -p 55432 -U postgres -d postgres 2>&1)
-        if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+        $probe = Invoke-BackupDockerNativeCommand -DockerPath $dockerPath -DockerEngine $dockerEngine -ArgumentList @('exec',$containerName,'pg_isready','-h','127.0.0.1','-p','55432','-U','postgres','-d','postgres')
+        if ($probe.ExitCode -eq 0) { $ready = $true; break }
         Start-Sleep -Milliseconds 500
     }
     if (-not $ready) { throw 'PostgreSQL fuente no quedó listo en 30 segundos.' }
@@ -202,6 +197,7 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
 '@
     $integrationState = [pscustomobject]@{
         DockerPath = $dockerPath
+        DockerEngine = $dockerEngine
         RunRoot = $runRoot
         SourceContainer = $containerName
         FixtureValidationSql = $fixtureValidationSql
@@ -215,13 +211,14 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
             $nativeOutput = @(& $integrationState.DockerPath @ArgumentList 2>&1)
             $nativeCode = [int]$LASTEXITCODE
             $nativeText = [string]::Join([Environment]::NewLine, @($nativeOutput | ForEach-Object { $_.ToString() }))
-            if ($nativeCode -eq 0 -and $ArgumentList.Count -gt 2 -and $ArgumentList[0] -eq 'exec' -and
-                $ArgumentList[2] -eq 'psql' -and $ArgumentList -contains 'SELECT image_filename FROM public.beer_product WHERE image_filename IS NOT NULL ORDER BY image_filename;') {
+            $dockerCommandIndex = if ($ArgumentList.Count -gt 2 -and $ArgumentList[0] -eq '--host') { 2 } else { 0 }
+            if ($nativeCode -eq 0 -and $ArgumentList.Count -gt ($dockerCommandIndex + 2) -and $ArgumentList[$dockerCommandIndex] -eq 'exec' -and
+                $ArgumentList[$dockerCommandIndex + 2] -eq 'psql' -and $ArgumentList -contains 'SELECT image_filename FROM public.beer_product WHERE image_filename IS NOT NULL ORDER BY image_filename;') {
                 $databaseIndex = [Array]::IndexOf($ArgumentList, '-d')
                 if ($databaseIndex -lt 0 -or $databaseIndex + 1 -ge $ArgumentList.Count) { return [pscustomobject]@{ ExitCode = 86; Output = 'Fixture de restauración sin base de destino identificable.' } }
-                $restoreContainer = [string]$ArgumentList[1]
+                $restoreContainer = [string]$ArgumentList[$dockerCommandIndex + 1]
                 $restoreDatabase = [string]$ArgumentList[$databaseIndex + 1]
-                $fixtureOutput = @(& $integrationState.DockerPath exec $restoreContainer psql -X -q -A -t -F '|' -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 55432 -U postgres -d $restoreDatabase -c $integrationState.FixtureValidationSql 2>&1)
+                $fixtureOutput = @(& $integrationState.DockerPath --host $integrationState.DockerEngine.Endpoint exec $restoreContainer psql -X -q -A -t -F '|' -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 55432 -U postgres -d $restoreDatabase -c $integrationState.FixtureValidationSql 2>&1)
                 $fixtureCode = [int]$LASTEXITCODE
                 $fixtureText = [string]::Join([Environment]::NewLine, @($fixtureOutput | ForEach-Object { $_.ToString() })).Trim()
                 if ($fixtureCode -ne 0 -or $fixtureText -cne $integrationState.ExpectedFixture) {
@@ -247,7 +244,7 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
                 $mapped.Add('/shared/' + $relative)
             }
         }
-        $nativeOutput = @(& $integrationState.DockerPath exec $integrationState.SourceContainer $tool @($mapped.ToArray()) 2>&1)
+        $nativeOutput = @(& $integrationState.DockerPath --host $integrationState.DockerEngine.Endpoint exec $integrationState.SourceContainer $tool @($mapped.ToArray()) 2>&1)
         $nativeCode = [int]$LASTEXITCODE
         $nativeText = [string]::Join([Environment]::NewLine, @($nativeOutput | ForEach-Object { $_.ToString() }))
         if ($nativeCode -ne 0) {
@@ -281,7 +278,7 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
     if ($verification.Manifest.files.Count -ne 3) { throw 'El manifiesto no incluye base, imagen y PDF.' }
 
     $failedStage = 'restauración aislada y comprobación de datos comerciales ficticios'
-    $restoreEvidence = Invoke-LaExclusivaRestoreLab -BackupPath $backup.BackupPath -DockerPath $dockerPath -PostgresImage $postgresImage -EvidencePath $evidencePath
+    $restoreEvidence = Invoke-LaExclusivaRestoreLab -BackupPath $backup.BackupPath -DockerPath $dockerPath -ValidatedDockerEngine $dockerEngine -PostgresImage $postgresImage -EvidencePath $evidencePath
     if ($restoreEvidence.Status -ne 'APROBADA') { throw ('El laboratorio de restauración falló: ' + ($restoreEvidence.Issues -join ' ')) }
 
     $evidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json

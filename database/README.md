@@ -44,7 +44,7 @@ base y rol instalador. Desde la raíz del repositorio ejecuta:
 psql -X -h localhost -p 5432 -U rol_instalador -d la_exclusiva -f database/deployment/install.psql
 ```
 
-El instalador aplica las 19 migraciones en el orden comprobado, termina en
+El instalador aplica las 20 migraciones en el orden comprobado, termina en
 `V116` y registra cada versión una sola vez en `public.schema_migration`.
 Conserva el orden anterior y agrega V115 después de V114 y V116 después de V115.
 La precondición de esquema vacío y `ON_ERROR_STOP` hacen que rechace
@@ -137,7 +137,7 @@ evento de auditoría se confirman en la misma transacción.
 
 El laboratorio de composición de la aplicación instala migraciones sin crear
 `schema_migration`; el escenario comercial separado ejecuta el instalador y
-comprueba el historial de las 19 versiones. Antes de ejecutar pruebas con
+comprueba el historial de las 20 versiones hasta V116. Antes de ejecutar pruebas con
 escrituras, verifica servidor, base y esquema, y usa exclusivamente
 `la_exclusiva_test` en un laboratorio aislado.
 

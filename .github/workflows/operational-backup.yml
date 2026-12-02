@@ -28,8 +28,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Pull the pinned PostgreSQL lab image
-        run: docker pull postgres:18-bookworm@sha256:194e55feb2597b1465dbee81cc9fd8d204566cd2eb42c8d22fd6c931a38781b1
+      - name: Validate local Docker engine and pull pinned PostgreSQL image
+        shell: pwsh
+        run: |
+          Import-Module ./scripts/backup/OperationalBackup.psm1 -Force -ErrorAction Stop
+          $docker = (Get-Command docker -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          $engine = Resolve-BackupDockerEngine -DockerPath $docker
+          Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $engine -ArgumentList @('info','--format','{{.ServerVersion}}') -Operation 'Inspección del motor local'
+          Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $engine -ArgumentList @('pull','postgres:18-bookworm@sha256:194e55feb2597b1465dbee81cc9fd8d204566cd2eb42c8d22fd6c931a38781b1') -Operation 'Descarga de imagen fijada en el motor local'
 
       - name: Run PowerShell backup regressions
         shell: pwsh

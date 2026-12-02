@@ -6,7 +6,7 @@
 dueño/instalador con permisos de DDL. Ejecuta el comando documentado en
 [PostgreSQL y JDBC](../README.md#instalación-comercial-y-rol-aplicativo).
 El orden es `V001 → V004 → V002 → V100 … V112 → V113 → V114 → V115 → V116`. El instalador
-registra las 19 versiones en `public.schema_migration` tras aplicar todas
+registra las 20 versiones en `public.schema_migration` tras aplicar todas
 las migraciones. `ON_ERROR_STOP` detiene la ejecución ante errores; las
 migraciones tienen transacciones individuales, por lo que un fallo puede dejar
 cambios previos confirmados y sin historial final. Conserva el diagnóstico y
@@ -166,7 +166,7 @@ una base persistente.
 ## Obligaciones generales individuales (V115)
 
 Aplica V115 después de V114 y registra la versión en `schema_migration` si
-actualizas una instalación existente. El instalador registra las 19
+actualizas una instalación existente. El instalador actual registra las 20
 versiones al preparar un esquema vacío.
 
 V115 crea `customer_general_obligation` y un vínculo nullable en

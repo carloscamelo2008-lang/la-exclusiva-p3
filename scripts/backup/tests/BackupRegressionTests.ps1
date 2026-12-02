@@ -8,6 +8,11 @@ Assert-BackupPathOutsideRepository -Path $script:TestRoot -RepositoryRoot $scrip
 New-Item -ItemType Directory -Path $script:TestRoot -ErrorAction Stop | Out-Null
 $script:PassCount = 0
 $script:FailCount = 0
+$script:LocalDockerEndpoint = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'npipe:////./pipe/docker_engine' } else { 'unix:///var/run/docker.sock' }
+$script:OriginalDockerHost = [Environment]::GetEnvironmentVariable('DOCKER_HOST',[EnvironmentVariableTarget]::Process)
+$script:OriginalDockerContext = [Environment]::GetEnvironmentVariable('DOCKER_CONTEXT',[EnvironmentVariableTarget]::Process)
+[Environment]::SetEnvironmentVariable('DOCKER_HOST',$null,[EnvironmentVariableTarget]::Process)
+[Environment]::SetEnvironmentVariable('DOCKER_CONTEXT',$null,[EnvironmentVariableTarget]::Process)
 $script:State = @{
     Schema = @('V001','V004','V002','V100','V101','V102','V103','V104','V105','V106','V107','V108','V109','V110','V111','V112','V113','V114','V115','V116')
     Tables = @('beer_product','customer','sale')
@@ -22,7 +27,14 @@ $script:State = @{
     RestoreCalls = 0
     CreatedDatabases = 0
     StopCalls = 0
-    DockerCalls = @()
+    DockerCalls = New-Object 'System.Collections.Generic.List[object]'
+    DockerPinnedEnvironments = New-Object 'System.Collections.Generic.List[object]'
+    DockerContextName = 'default'
+    DockerEndpoint = $script:LocalDockerEndpoint
+    DockerContextShowExitCode = 0
+    DockerContextInspectExitCode = 0
+    DockerInfoExitCode = 0
+    DockerImageInspectExitCode = 0
 }
 $script:ImagesDirectory = Join-Path $script:TestRoot 'source-images'
 $script:ReportsDirectory = Join-Path $script:TestRoot 'source-reports'
@@ -79,7 +91,22 @@ function Reset-FakeState {
     $script:State.RestoreCalls = 0
     $script:State.CreatedDatabases = 0
     $script:State.StopCalls = 0
-    $script:State.DockerCalls = @()
+    $script:State.DockerCalls.Clear()
+    $script:State.DockerPinnedEnvironments.Clear()
+    $script:State.DockerContextName = 'default'
+    $script:State.DockerEndpoint = $script:LocalDockerEndpoint
+    $script:State.DockerContextShowExitCode = 0
+    $script:State.DockerContextInspectExitCode = 0
+    $script:State.DockerInfoExitCode = 0
+    $script:State.DockerImageInspectExitCode = 0
+}
+function Set-TestDockerEnvironment {
+    param([AllowNull()][string]$DockerHost, [AllowNull()][string]$DockerContext)
+    [Environment]::SetEnvironmentVariable('DOCKER_HOST',$DockerHost,[EnvironmentVariableTarget]::Process)
+    [Environment]::SetEnvironmentVariable('DOCKER_CONTEXT',$DockerContext,[EnvironmentVariableTarget]::Process)
+}
+function Get-TestDockerRunCalls {
+    return @($script:State.DockerCalls | Where-Object { $_.Arguments.Count -gt 2 -and $_.Arguments[0] -eq '--host' -and $_.Arguments[2] -eq 'run' })
 }
 $runner = {
     param([string]$FilePath, [string[]]$ArgumentList)
@@ -114,25 +141,39 @@ $runner = {
         return New-FakeNativeResult
     }
     if ($toolName -eq 'docker.exe') {
-        $script:State.DockerCalls += ,@($ArgumentList)
-        if ($ArgumentList[0] -eq 'info') { return New-FakeNativeResult -Output '27.0.1' }
-        if ($ArgumentList[0] -eq 'image' -and $ArgumentList[1] -eq 'inspect') { return New-FakeNativeResult -Output 'sha256:fixture' }
-        if ($ArgumentList[0] -eq 'run') { return New-FakeNativeResult -Output 'fixture-container-id' }
-        if ($ArgumentList[0] -eq 'stop') { $script:State.StopCalls++; return New-FakeNativeResult -Output 'stopped' }
-        if ($ArgumentList[0] -eq 'cp') { return New-FakeNativeResult }
-        if ($ArgumentList[0] -eq 'exec') {
-            $command = [string]$ArgumentList[2]
+        $dockerArguments = @($ArgumentList)
+        $script:State.DockerCalls.Add([pscustomobject]@{ Arguments = $dockerArguments })
+        $commandIndex = if ($dockerArguments.Count -gt 2 -and $dockerArguments[0] -eq '--host') { 2 } else { 0 }
+        $commandName = if ($dockerArguments.Count -gt $commandIndex) { [string]$dockerArguments[$commandIndex] } else { '' }
+        if ($dockerArguments[0] -eq '--host') {
+            $script:State.DockerPinnedEnvironments.Add([pscustomobject]@{
+                DockerHost = [Environment]::GetEnvironmentVariable('DOCKER_HOST',[EnvironmentVariableTarget]::Process)
+                DockerContext = [Environment]::GetEnvironmentVariable('DOCKER_CONTEXT',[EnvironmentVariableTarget]::Process)
+            })
+        }
+        if ($commandName -eq 'context' -and $dockerArguments.Count -gt ($commandIndex + 1)) {
+            $contextCommand = [string]$dockerArguments[$commandIndex + 1]
+            if ($contextCommand -eq 'show') { return New-FakeNativeResult -ExitCode $script:State.DockerContextShowExitCode -Output $script:State.DockerContextName }
+            if ($contextCommand -eq 'inspect') { return New-FakeNativeResult -ExitCode $script:State.DockerContextInspectExitCode -Output $script:State.DockerEndpoint }
+        }
+        if ($commandName -eq 'info') { return New-FakeNativeResult -ExitCode $script:State.DockerInfoExitCode -Output '27.0.1' }
+        if ($commandName -eq 'image' -and $dockerArguments[$commandIndex + 1] -eq 'inspect') { return New-FakeNativeResult -ExitCode $script:State.DockerImageInspectExitCode -Output 'sha256:fixture' }
+        if ($commandName -eq 'run') { return New-FakeNativeResult -Output 'fixture-container-id' }
+        if ($commandName -eq 'stop') { $script:State.StopCalls++; return New-FakeNativeResult -Output 'stopped' }
+        if ($commandName -eq 'cp') { return New-FakeNativeResult }
+        if ($commandName -eq 'exec') {
+            $command = [string]$dockerArguments[$commandIndex + 2]
             if ($command -eq 'pg_isready') { return New-FakeNativeResult -Output 'accepting connections' }
             if ($command -eq 'createdb') { $script:State.CreatedDatabases++; return New-FakeNativeResult }
-            if ($command -eq 'pg_restore' -and $ArgumentList -contains '--list') { return New-FakeNativeResult -Output 'Archive created at fixture; TOC Entries: 3' }
+            if ($command -eq 'pg_restore' -and $dockerArguments -contains '--list') { return New-FakeNativeResult -Output 'Archive created at fixture; TOC Entries: 3' }
             if ($command -eq 'pg_restore') {
                 $script:State.RestoreCalls++
                 if ($script:State.FailRestore) { return New-FakeNativeResult -ExitCode 1 }
                 return New-FakeNativeResult
             }
             if ($command -eq 'psql') {
-                $sqlIndex = [Array]::IndexOf($ArgumentList,'-c')
-                $sql = if ($sqlIndex -ge 0) { [string]$ArgumentList[$sqlIndex + 1] } else { '' }
+                $sqlIndex = [Array]::IndexOf($dockerArguments,'-c')
+                $sql = if ($sqlIndex -ge 0) { [string]$dockerArguments[$sqlIndex + 1] } else { '' }
                 if ($sql -match 'pg_catalog\.pg_database') { return New-FakeNativeResult -Output $script:State.ExistingLabDatabase }
                 if ($sql -match 'SELECT version FROM public\.schema_migration') { return New-FakeNativeResult -Output ($script:State.Schema -join [Environment]::NewLine) }
                 if ($sql -match 'SELECT image_filename') { return New-FakeNativeResult -Output ($script:State.Images -join [Environment]::NewLine) }
@@ -329,6 +370,108 @@ try {
         Assert-Equal $LASTEXITCODE 0 'La simulación termina correctamente'
         Assert-True (($output -join ' ') -match 'no se conectó') 'La simulación declara que no se conectó'
     }
+    Invoke-Case 'acepta el socket Unix local aunque el contexto no se llame default' {
+        Reset-FakeState
+        $script:State.DockerContextName = 'linux-local'
+        $script:State.DockerEndpoint = 'unix:///var/run/docker.sock'
+        $engine = Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='' }
+        Assert-Equal $engine.ContextName 'linux-local' 'Se inspecciona el contexto activo por nombre'
+        Assert-Equal $engine.Endpoint 'unix:///var/run/docker.sock' 'Se acepta el socket Unix local estándar'
+        $hostEngine = Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST='unix:///run/docker.sock'; DOCKER_CONTEXT='' }
+        Assert-Equal $hostEngine.Endpoint 'unix:///run/docker.sock' 'Se valida DOCKER_HOST cuando no prevalece DOCKER_CONTEXT'
+        Assert-Equal $hostEngine.EndpointSource 'DOCKER_HOST' 'Se identifica la fuente del endpoint efectivo'
+    }
+    Invoke-Case 'acepta Docker Desktop por named pipe local de Windows' {
+        Reset-FakeState
+        $script:State.DockerContextName = 'desktop-linux'
+        $script:State.DockerEndpoint = 'npipe:////./pipe/docker_engine'
+        $engine = Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Windows -Environment @{ HOME='C:\fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='desktop-linux' }
+        Assert-Equal $engine.Endpoint 'npipe:////./pipe/docker_engine' 'Se acepta el named pipe local documentado para Docker Desktop'
+        Assert-Equal $engine.EndpointSource 'context' 'Se registra la fuente efectiva del endpoint'
+    }
+    Invoke-Case 'rechaza contexto remoto aunque se llame default' {
+        Reset-FakeState
+        $script:State.DockerContextName = 'default'
+        $script:State.DockerEndpoint = 'ssh://operator@example.invalid'
+        Assert-Throws { Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='' } } 'Un contexto default remoto también debe rechazarse'
+        Assert-Equal (Get-TestDockerRunCalls).Count 0 'Inspeccionar un contexto nunca arranca contenedores'
+    }
+    Invoke-Case 'rechaza DOCKER_HOST TCP aunque el contexto sea local' {
+        Reset-FakeState
+        $script:State.DockerEndpoint = 'unix:///var/run/docker.sock'
+        Assert-Throws { Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST='tcp://127.0.0.1:2375'; DOCKER_CONTEXT='' } } 'DOCKER_HOST por TCP no se acepta ni en loopback'
+    }
+    Invoke-Case 'DOCKER_CONTEXT remoto prevalece sobre DOCKER_HOST y se rechaza' {
+        Reset-FakeState
+        $script:State.DockerContextName = 'remote-production'
+        $script:State.DockerEndpoint = 'ssh://operator@example.invalid'
+        Assert-Throws { Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST='unix:///var/run/docker.sock'; DOCKER_CONTEXT='remote-production' } } 'No debe elegirse el DOCKER_HOST local cuando DOCKER_CONTEXT apunta a un motor remoto'
+    }
+    Invoke-Case 'rechaza endpoint Unix desconocido o no verificable' {
+        Reset-FakeState
+        $script:State.DockerEndpoint = 'unix:///tmp/arbitrary-docker.sock'
+        Assert-Throws { Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='' } } 'Un socket ajeno a las ubicaciones locales admitidas debe rechazarse'
+    }
+    Invoke-Case 'cambio de contexto entre validación y ejecución no redirige el motor fijado' {
+        Reset-FakeState
+        $script:State.DockerContextName = 'linux-local'
+        $script:State.DockerEndpoint = 'unix:///var/run/docker.sock'
+        $engine = Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='' }
+        Set-TestDockerEnvironment -DockerHost '' -DockerContext 'remote-after-validation'
+        try {
+            $result = Invoke-BackupDockerNativeCommand -DockerPath $script:FakeTools.docker -DockerEngine $engine -ArgumentList @('run','--rm','fixture-image')
+            Assert-Equal $result.ExitCode 0 'Se invoca el comando simulado con el motor fijado'
+            $runCall = @(Get-TestDockerRunCalls)
+            Assert-Equal $runCall.Count 1 'El comando run se ejecuta una sola vez'
+            Assert-Equal $runCall[0].Arguments[1] 'unix:///var/run/docker.sock' 'La ejecución usa el endpoint validado aunque cambie DOCKER_CONTEXT'
+            Assert-True ($script:State.DockerPinnedEnvironments.Count -eq 1 -and [string]::IsNullOrEmpty($script:State.DockerPinnedEnvironments[0].DockerHost) -and [string]::IsNullOrEmpty($script:State.DockerPinnedEnvironments[0].DockerContext)) 'DOCKER_HOST y DOCKER_CONTEXT se limpian durante el comando fijado'
+            Assert-Equal ([Environment]::GetEnvironmentVariable('DOCKER_CONTEXT',[EnvironmentVariableTarget]::Process)) 'remote-after-validation' 'Se restaura el entorno del llamador después del comando'
+        } finally { Set-TestDockerEnvironment -DockerHost '' -DockerContext '' }
+    }
+    Invoke-Case 'fallos de inspección Docker detienen el laboratorio antes de docker run' {
+        Reset-FakeState
+        $script:State.DockerContextShowExitCode = 1
+        Assert-Throws { Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='' } } 'El fallo de context show debe detener la verificación'
+        Assert-Equal (Get-TestDockerRunCalls).Count 0 'No ejecuta docker run tras fallar context show'
+        Reset-FakeState
+        $script:State.DockerContextInspectExitCode = 1
+        Assert-Throws { Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform Linux -Environment @{ HOME='/home/fixture'; DOCKER_HOST=''; DOCKER_CONTEXT='' } } 'El fallo de context inspect debe propagarse como rechazo'
+        Assert-Equal (Get-TestDockerRunCalls).Count 0 'No ejecuta docker run tras fallar context inspect'
+        Reset-FakeState
+        $script:State.DockerContextInspectExitCode = 1
+        $contextEvidence = Join-Path $script:TestRoot 'restore-evidence-context-inspect-failure.json'
+        $contextResult = Invoke-LaExclusivaRestoreLab -BackupPath $bundle.BackupPath -DockerPath $script:FakeTools.docker -EvidencePath $contextEvidence
+        Assert-Equal $contextResult.Status 'NO_EJECUTADA' 'No verifica motor si falla context inspect'
+        Assert-Equal (Get-TestDockerRunCalls).Count 0 'No ejecuta docker run cuando no verifica el endpoint'
+        Reset-FakeState
+        $script:State.DockerInfoExitCode = 1
+        $evidence = Join-Path $script:TestRoot 'restore-evidence-docker-info-failure.json'
+        $result = Invoke-LaExclusivaRestoreLab -BackupPath $bundle.BackupPath -DockerPath $script:FakeTools.docker -EvidencePath $evidence
+        Assert-Equal $result.Status 'NO_EJECUTADA' 'No verifica motor disponible si docker info falla'
+        Assert-Equal (Get-TestDockerRunCalls).Count 0 'No ejecuta docker run cuando falla la inspección real del motor'
+    }
+    Invoke-Case 'ningún endpoint rechazado llega a docker run' {
+        $scenarios = @(
+            @{ Name='contexto SSH'; ContextName='default'; Endpoint='ssh://operator@example.invalid'; DockerHost=''; DockerContext='' },
+            @{ Name='DOCKER_HOST TCP'; ContextName='default'; Endpoint=$script:LocalDockerEndpoint; DockerHost='tcp://127.0.0.1:2375'; DockerContext='' },
+            @{ Name='DOCKER_CONTEXT remoto'; ContextName='remote-production'; Endpoint='ssh://operator@example.invalid'; DockerHost=''; DockerContext='remote-production' },
+            @{ Name='socket Unix desconocido'; ContextName='default'; Endpoint='unix:///tmp/arbitrary-docker.sock'; DockerHost=''; DockerContext='' }
+        )
+        $index = 0
+        foreach ($scenario in $scenarios) {
+            Reset-FakeState
+            $script:State.DockerContextName = $scenario.ContextName
+            $script:State.DockerEndpoint = $scenario.Endpoint
+            Set-TestDockerEnvironment -DockerHost $scenario.DockerHost -DockerContext $scenario.DockerContext
+            try {
+                $evidence = Join-Path $script:TestRoot ('restore-evidence-rejected-' + $index + '.json')
+                $result = Invoke-LaExclusivaRestoreLab -BackupPath $bundle.BackupPath -DockerPath $script:FakeTools.docker -EvidencePath $evidence
+                Assert-Equal $result.Status 'NO_EJECUTADA' ('Endpoint rechazado como no ejecutable: ' + $scenario.Name)
+                Assert-Equal (Get-TestDockerRunCalls).Count 0 ('No debe llamar docker run para ' + $scenario.Name)
+            } finally { Set-TestDockerEnvironment -DockerHost '' -DockerContext '' }
+            $index++
+        }
+    }
     Invoke-Case 'restauración correcta simulada verifica aislamiento y limpieza' {
         Reset-FakeState
         $script:State.ExistingLabDatabase = '0'
@@ -340,25 +483,29 @@ try {
         Assert-Equal $script:State.CreatedDatabases 1 'Crea una base de laboratorio nueva'
         Assert-Equal $script:State.RestoreCalls 1 'Ejecuta una restauración'
         Assert-Equal $script:State.StopCalls 1 'Detiene el contenedor temporal'
-        $runCall = @($script:State.DockerCalls | Where-Object { $_[0] -eq 'run' })[0]
-        Assert-True ($runCall -contains '--network' -and $runCall -contains 'none') 'La red del clúster es none'
-        Assert-True ($runCall -notcontains '-p' -and $runCall -notcontains '--publish') 'No publica puertos'
-        $backupMounts = @($runCall | Where-Object { $_ -is [string] -and $_.EndsWith(':/backup-input:ro', [System.StringComparison]::Ordinal) })
+        $runCall = @(Get-TestDockerRunCalls)[0]
+        Assert-Equal $runCall.Arguments[1] $script:LocalDockerEndpoint 'La creación usa el endpoint local previamente validado'
+        Assert-True ($runCall.Arguments -contains '--network' -and $runCall.Arguments -contains 'none') 'La red del clúster es none'
+        Assert-True ($runCall.Arguments -notcontains '-p' -and $runCall.Arguments -notcontains '--publish') 'No publica puertos'
+        $backupMounts = @($runCall.Arguments | Where-Object { $_ -is [string] -and $_.EndsWith(':/backup-input:ro', [System.StringComparison]::Ordinal) })
         Assert-Equal $backupMounts.Count 1 'El paquete verificado se monta una sola vez y en solo lectura'
         Assert-True ($backupMounts[0].StartsWith([System.IO.Path]::GetFullPath($bundle.BackupPath), [System.StringComparison]::OrdinalIgnoreCase)) 'El laboratorio solo monta el paquete seleccionado'
-        $archiveCopyCall = @($script:State.DockerCalls | Where-Object { $_[0] -eq 'exec' -and $_[2] -eq 'cp' })[0]
+        $archiveCopyCall = @($script:State.DockerCalls | Where-Object { $_.Arguments[0] -eq '--host' -and $_.Arguments[2] -eq 'exec' -and $_.Arguments[4] -eq 'cp' })[0].Arguments
         Assert-True ($archiveCopyCall -contains '--' -and $archiveCopyCall -contains '/backup-input/database.dump' -and $archiveCopyCall -contains '/tmp/backup.dump') 'Solo el archivo PostgreSQL se copia al tmpfs temporal'
         $databaseClientCalls = @($script:State.DockerCalls | Where-Object {
-            $_[0] -eq 'exec' -and ($_[2] -in @('psql','createdb') -or ($_[2] -eq 'pg_restore' -and $_ -contains '--single-transaction'))
+            $_.Arguments[0] -eq '--host' -and $_.Arguments[2] -eq 'exec' -and ($_.Arguments[4] -in @('psql','createdb') -or ($_.Arguments[4] -eq 'pg_restore' -and $_.Arguments -contains '--single-transaction'))
         })
         Assert-True ($databaseClientCalls.Count -ge 5) 'Se consultan la base y tablas restauradas mediante el endpoint del laboratorio'
         foreach ($databaseClientCall in $databaseClientCalls) {
-            $hostIndex = [Array]::IndexOf($databaseClientCall, '-h')
-            $portIndex = [Array]::IndexOf($databaseClientCall, '-p')
-            Assert-True ($hostIndex -ge 0 -and $hostIndex + 1 -lt $databaseClientCall.Count -and $databaseClientCall[$hostIndex + 1] -eq '127.0.0.1') 'El cliente PostgreSQL usa el host loopback del contenedor'
-            Assert-True ($portIndex -ge 0 -and $portIndex + 1 -lt $databaseClientCall.Count -and $databaseClientCall[$portIndex + 1] -eq '55432') 'El cliente PostgreSQL usa el puerto aislado del contenedor'
+            $hostIndex = [Array]::IndexOf($databaseClientCall.Arguments, '-h')
+            $portIndex = [Array]::IndexOf($databaseClientCall.Arguments, '-p')
+            Assert-True ($hostIndex -ge 0 -and $hostIndex + 1 -lt $databaseClientCall.Arguments.Count -and $databaseClientCall.Arguments[$hostIndex + 1] -eq '127.0.0.1') 'El cliente PostgreSQL usa el host loopback del contenedor'
+            Assert-True ($portIndex -ge 0 -and $portIndex + 1 -lt $databaseClientCall.Arguments.Count -and $databaseClientCall.Arguments[$portIndex + 1] -eq '55432') 'El cliente PostgreSQL usa el puerto aislado del contenedor'
         }
-        $restoreCall = @($script:State.DockerCalls | Where-Object { $_ -contains '--single-transaction' })[0]
+        $pinnedCalls = @($script:State.DockerCalls | Where-Object { $_.Arguments.Count -gt 2 -and $_.Arguments[0] -eq '--host' })
+        Assert-True ($pinnedCalls.Count -gt 5) 'Todas las operaciones del motor usan la fijación explícita por endpoint'
+        foreach ($pinnedCall in $pinnedCalls) { Assert-Equal $pinnedCall.Arguments[1] $script:LocalDockerEndpoint 'No se cambia de motor entre comprobación, restauración y limpieza' }
+        $restoreCall = @($script:State.DockerCalls | Where-Object { $_.Arguments -contains '--single-transaction' })[0].Arguments
         foreach ($safe in @('--no-owner','--no-privileges','--exit-on-error','--single-transaction')) { Assert-True ($restoreCall -contains $safe) ('Falta opción segura ' + $safe) }
         foreach ($unsafe in @('--clean','--create','dropdb')) { Assert-True ($restoreCall -notcontains $unsafe) ('No debe usar opción destructiva ' + $unsafe) }
     }
@@ -422,6 +569,8 @@ try {
     }
 } finally {
     Set-BackupNativeCommandOverride -CommandRunner $null
+    [Environment]::SetEnvironmentVariable('DOCKER_HOST',$script:OriginalDockerHost,[EnvironmentVariableTarget]::Process)
+    [Environment]::SetEnvironmentVariable('DOCKER_CONTEXT',$script:OriginalDockerContext,[EnvironmentVariableTarget]::Process)
     $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
     if (Test-Path -LiteralPath $script:TestRoot -PathType Container) {
         if ((Test-BackupPathWithin -Path $script:TestRoot -Root $tempRoot) -and (Split-Path $script:TestRoot -Leaf).StartsWith('laexclusiva-backup-tests-')) {

@@ -276,6 +276,7 @@ function Invoke-LaExclusivaRestoreLab {
         [string]$PostgresImage = $script:PgImage,
         [string]$EvidencePath,
         [string]$LabDatabaseName,
+        [object]$ValidatedDockerEngine,
         [ValidateRange(1,64)][int]$LabStorageGiB = 4
     )
     $evidence = [ordered]@{
@@ -292,6 +293,7 @@ function Invoke-LaExclusivaRestoreLab {
     $resolvedEvidence = $null
     $notRun = $false
     $docker = $null
+    $dockerEngine = $null
     $stage = 'verificación inicial del respaldo'
     $containerCleanupSucceeded = $true
     $filesCleanupSucceeded = $true
@@ -319,13 +321,27 @@ function Invoke-LaExclusivaRestoreLab {
             $notRun = $true
             throw 'No está disponible Docker; no se intentó usar una base PostgreSQL existente.'
         }
-        $info = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('info', '--format', '{{.ServerVersion}}') -Operation 'Comprobación de Docker'
+        $notRun = $true
+        try {
+            if ($null -ne $ValidatedDockerEngine) {
+                $dockerEngine = $ValidatedDockerEngine
+                $engineHome = @{ HOME = [string]$dockerEngine.HomeDirectory }
+                if ($dockerEngine.Platform -notin @('Windows','Linux') -or
+                    -not (Test-BackupDockerLocalEndpoint -Endpoint ([string]$dockerEngine.Endpoint) -Platform ([string]$dockerEngine.Platform) -Environment $engineHome)) {
+                    throw 'El endpoint Docker suministrado no es local.'
+                }
+            } else {
+                $dockerEngine = Resolve-BackupDockerEngine -DockerPath $docker
+            }
+        }
+        catch { throw 'No se pudo verificar un endpoint Docker local seguro; no se inició el laboratorio.' }
+        $info = Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('info', '--format', '{{.ServerVersion}}') -Operation 'Comprobación de Docker'
         if ([string]::IsNullOrWhiteSpace($info)) { throw 'Docker no confirmó un motor disponible.' }
-        $imageInfo = Invoke-BackupNativeCommand -FilePath $docker -ArgumentList @('image', 'inspect', $PostgresImage, '--format', '{{.Id}}')
+        $imageInfo = Invoke-BackupDockerNativeCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('image', 'inspect', $PostgresImage, '--format', '{{.Id}}')
         if ($imageInfo.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($imageInfo.Output)) {
-            $notRun = $true
             throw 'La imagen PostgreSQL fijada por digest no está disponible localmente; el laboratorio no la descarga automáticamente.'
         }
+        $notRun = $false
         $id = [Guid]::NewGuid().ToString('N')
         $containerName = 'laexclusiva-restore-' + $id.Substring(0, 16)
         if ([string]::IsNullOrWhiteSpace($LabDatabaseName)) { $LabDatabaseName = 'la_exclusiva_restore_' + $id.Substring(0, 12) }
@@ -378,31 +394,31 @@ function Invoke-LaExclusivaRestoreLab {
             '--env', 'POSTGRES_DB=postgres',
             $PostgresImage, 'postgres', '-c', 'listen_addresses=127.0.0.1', '-c', 'port=55432',
             '-c', ('cluster_name=' + $containerName))
-        $runOutput = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList $runArgs -Operation 'Creación del clúster temporal aislado'
-        if ([string]::IsNullOrWhiteSpace($runOutput)) { throw 'Docker no devolvió la identidad del contenedor temporal.' }
+        $runOutput = Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList $runArgs -Operation 'Creación del clúster temporal aislado'
         $containerStarted = $true
+        if ([string]::IsNullOrWhiteSpace($runOutput)) { throw 'Docker no devolvió la identidad del contenedor temporal.' }
         $stage = 'espera del clúster PostgreSQL aislado'
         $ready = $false
         for ($attempt = 0; $attempt -lt 45; $attempt++) {
-            $probe = Invoke-BackupNativeCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'pg_isready', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', 'postgres')
+            $probe = Invoke-BackupDockerNativeCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('exec', $containerName, 'pg_isready', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', 'postgres')
             if ($probe.ExitCode -eq 0) { $ready = $true; break }
             Start-Sleep -Milliseconds 500
         }
         if (-not $ready) { throw 'El PostgreSQL temporal no quedó disponible dentro del tiempo permitido.' }
         $stage = 'comprobación de destino nuevo y restauración transaccional'
         $existsSql = "SELECT count(*) FROM pg_catalog.pg_database WHERE datname = '$LabDatabaseName';"
-        $exists = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', 'postgres', '-c', $existsSql) -Operation 'Comprobación de inexistencia de la base de ensayo'
+        $exists = Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', 'postgres', '-c', $existsSql) -Operation 'Comprobación de inexistencia de la base de ensayo'
         if ($exists.Trim() -ne '0') { throw 'La base de restauración ya existe; no se modifica ni se elimina.' }
-        [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'createdb', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', $LabDatabaseName) -Operation 'Creación de base nueva de ensayo')
+        [void](Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('exec', $containerName, 'createdb', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', $LabDatabaseName) -Operation 'Creación de base nueva de ensayo')
         $stage = 'copia e inspección del volcado'
-        [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'cp', '--', '/backup-input/database.dump', '/tmp/backup.dump') -Operation 'Copia del volcado al tmpfs del laboratorio')
-        $archiveList = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'pg_restore', '--list', '/tmp/backup.dump') -Operation 'Inspección del volcado dentro del laboratorio'
+        [void](Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('exec', $containerName, 'cp', '--', '/backup-input/database.dump', '/tmp/backup.dump') -Operation 'Copia del volcado al tmpfs del laboratorio')
+        $archiveList = Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('exec', $containerName, 'pg_restore', '--list', '/tmp/backup.dump') -Operation 'Inspección del volcado dentro del laboratorio'
         if ($archiveList -notmatch 'pg_restore|TOC Entries|Dumped from database') { throw 'El volcado no tiene entradas restaurables.' }
         $restoreArgs = @('exec', $containerName, 'pg_restore', '--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '/tmp/backup.dump')
         $stage = 'restauración PostgreSQL transaccional'
-        [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList $restoreArgs -Operation 'Restauración de prueba')
+        [void](Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList $restoreArgs -Operation 'Restauración de prueba')
         $stage = 'comparación de esquema, conteos y referencias restauradas'
-        $versionOutput = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', 'SELECT version FROM public.schema_migration ORDER BY version;') -Operation 'Validación de migraciones restauradas'
+        $versionOutput = Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', 'SELECT version FROM public.schema_migration ORDER BY version;') -Operation 'Validación de migraciones restauradas'
         $restoredVersions = @($versionOutput -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
         if (($restoredVersions -join ',') -cne (@($manifest.schemaVersions) -join ',')) { throw 'Las versiones restauradas no coinciden con el manifiesto.' }
         if ($restoredVersions -notcontains 'V116') { throw 'El esquema restaurado no alcanza V116.' }
@@ -411,7 +427,7 @@ function Invoke-LaExclusivaRestoreLab {
             if ($entry.table -notmatch '^public\.[A-Za-z_][A-Za-z0-9_$]*$') { throw 'El manifiesto contiene un nombre de tabla no permitido.' }
             $tableName = $entry.table.Substring('public.'.Length)
             $query = "SET TIME ZONE 'UTC'; SET DateStyle TO 'ISO, YMD'; SELECT count(*)::text || '|' || COALESCE(bit_xor(hashtextextended(to_jsonb(row_data)::text, 0)), 0)::text || '|' || COALESCE(sum(hashtextextended(to_jsonb(row_data)::text, 1)::numeric), 0)::text FROM public.`"$($tableName.Replace('"', '""'))`" AS row_data;"
-            $count = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', $query) -Operation 'Validación de conteos restaurados'
+            $count = Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', $query) -Operation 'Validación de conteos restaurados'
             $parts = $count.Trim().Split('|')
             if ($parts.Count -ne 3 -or [long]$parts[0] -ne [long]$entry.rows -or
                 ($parts[1] + '|' + $parts[2]) -cne [string]$entry.contentFingerprint) {
@@ -419,7 +435,7 @@ function Invoke-LaExclusivaRestoreLab {
             }
             $tableChecks.Add([pscustomobject]@{ table = $entry.table; rows = [long]$entry.rows; status = 'coincide' })
         }
-        $imageReferences = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', 'SELECT image_filename FROM public.beer_product WHERE image_filename IS NOT NULL ORDER BY image_filename;') -Operation 'Validación de referencias de fotografías restauradas'
+        $imageReferences = Invoke-BackupDockerCheckedCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', 'SELECT image_filename FROM public.beer_product WHERE image_filename IS NOT NULL ORDER BY image_filename;') -Operation 'Validación de referencias de fotografías restauradas'
         $restoredImages = @($imageReferences -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
         if (($restoredImages -join ',') -cne (@($manifest.referencedProductImages) -join ',')) { throw 'Las referencias de fotografía restauradas no coinciden con el manifiesto.' }
         foreach ($filename in $restoredImages) {
@@ -452,7 +468,7 @@ function Invoke-LaExclusivaRestoreLab {
     } finally {
         if ($containerStarted -and -not [string]::IsNullOrWhiteSpace($containerName) -and $containerName -match '^laexclusiva-restore-[a-f0-9]{16}$') {
             try {
-                $stopResult = Invoke-BackupNativeCommand -FilePath $docker -ArgumentList @('stop', '--time', '5', $containerName)
+                $stopResult = Invoke-BackupDockerNativeCommand -DockerPath $docker -DockerEngine $dockerEngine -ArgumentList @('stop', '--time', '5', $containerName)
                 if ($stopResult.ExitCode -ne 0) { throw 'Stop returned non-zero.' }
             } catch { $containerCleanupSucceeded = $false; $evidence.status = 'FALLIDA'; $evidence.issues += @('No se confirmó la detención del contenedor efímero.') }
         }
@@ -666,6 +682,137 @@ function Invoke-BackupNativeCommand {
     if ($null -ne $LASTEXITCODE) { $exitCode = [int]$LASTEXITCODE }
     $text = [string]::Join([System.Environment]::NewLine, @($output | ForEach-Object { $_.ToString() }))
     return [pscustomobject]@{ ExitCode = $exitCode; Output = $text }
+}
+
+function Get-BackupDockerPlatform {
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { return 'Windows' }
+    try {
+        if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)) { return 'Linux' }
+    } catch { }
+    return 'Unsupported'
+}
+
+function Get-BackupDockerEnvironmentValue {
+    param([hashtable]$Environment, [Parameter(Mandatory)][string]$Name)
+    if ($null -ne $Environment) {
+        if ($Environment.ContainsKey($Name) -and $null -ne $Environment[$Name]) { return [string]$Environment[$Name] }
+        return ''
+    }
+    $value = [Environment]::GetEnvironmentVariable($Name, [EnvironmentVariableTarget]::Process)
+    if ($null -eq $value) { return '' }
+    return [string]$value
+}
+
+function Test-BackupDockerLocalEndpoint {
+    param([Parameter(Mandatory)][string]$Endpoint, [Parameter(Mandatory)][string]$Platform, [hashtable]$Environment)
+    if ([string]::IsNullOrWhiteSpace($Endpoint) -or $Endpoint -match '[\x00-\x20\x7f]') { return $false }
+    if ($Platform -eq 'Windows') {
+        return $Endpoint -match '(?i)^npipe:////\./pipe/docker_engine$'
+    }
+    if ($Platform -ne 'Linux' -or -not $Endpoint.StartsWith('unix://', [System.StringComparison]::Ordinal)) { return $false }
+    $path = $Endpoint.Substring('unix://'.Length)
+    if ($path -in @('/var/run/docker.sock','/run/docker.sock')) { return $true }
+    if ($path -match '^/run/user/[0-9]+/docker\.sock$') { return $true }
+    $home = Get-BackupDockerEnvironmentValue -Environment $Environment -Name 'HOME'
+    if (-not [string]::IsNullOrWhiteSpace($home)) {
+        try {
+            $desktopPath = [System.IO.Path]::GetFullPath((Join-Path $home '.docker/desktop/docker.sock')).Replace('\','/')
+            if ($path.Equals($desktopPath, [System.StringComparison]::Ordinal)) { return $true }
+        } catch { }
+    }
+    return $false
+}
+
+function Resolve-BackupDockerEngine {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$DockerPath,
+        [ValidateSet('Windows','Linux')][string]$Platform = (Get-BackupDockerPlatform),
+        [hashtable]$Environment
+    )
+    if ($Platform -notin @('Windows','Linux')) { throw 'La plataforma Docker no se puede verificar.' }
+    $dockerHost = Get-BackupDockerEnvironmentValue -Environment $Environment -Name 'DOCKER_HOST'
+    $dockerContext = Get-BackupDockerEnvironmentValue -Environment $Environment -Name 'DOCKER_CONTEXT'
+    if (($dockerHost.Length -gt 0 -and [string]::IsNullOrWhiteSpace($dockerHost)) -or
+        ($dockerContext.Length -gt 0 -and [string]::IsNullOrWhiteSpace($dockerContext))) {
+        throw 'DOCKER_HOST o DOCKER_CONTEXT contiene un valor en blanco no verificable.'
+    }
+
+    $shown = Invoke-BackupNativeCommand -FilePath $DockerPath -ArgumentList @('context','show')
+    if ($null -eq $shown -or $shown.ExitCode -ne 0) { throw 'No se pudo inspeccionar el contexto Docker activo.' }
+    $shownContext = ([string]$shown.Output).Trim([char[]]@([char]13,[char]10))
+    if ([string]::IsNullOrWhiteSpace($shownContext) -or $shownContext -match '[\r\n\x00]') { throw 'El contexto Docker activo no es verificable.' }
+    if ($shownContext -notmatch '^[A-Za-z0-9_.+-]+$') { throw 'El nombre del contexto Docker activo no tiene un formato permitido.' }
+
+    if (-not [string]::IsNullOrWhiteSpace($dockerContext)) {
+        if ($dockerContext -match '[\r\n\x00]' -or $dockerContext -cne $shownContext) { throw 'DOCKER_CONTEXT no coincide con el contexto que informa Docker.' }
+        $activeContext = $dockerContext
+    } else {
+        $activeContext = $shownContext
+    }
+    $inspected = Invoke-BackupNativeCommand -FilePath $DockerPath -ArgumentList @('context','inspect','--format','{{.Endpoints.docker.Host}}',$activeContext)
+    if ($null -eq $inspected -or $inspected.ExitCode -ne 0) { throw 'No se pudo inspeccionar el endpoint del contexto Docker.' }
+    $contextEndpoint = ([string]$inspected.Output).Trim([char[]]@([char]13,[char]10))
+    if ([string]::IsNullOrWhiteSpace($contextEndpoint) -or $contextEndpoint -match '[\r\n\x00]') { throw 'El endpoint del contexto Docker no es verificable.' }
+
+    # Docker documents DOCKER_CONTEXT as taking precedence over DOCKER_HOST.
+    $endpointSource = 'context'
+    $effectiveEndpoint = $contextEndpoint
+    if ([string]::IsNullOrWhiteSpace($dockerContext) -and -not [string]::IsNullOrWhiteSpace($dockerHost)) {
+        $endpointSource = 'DOCKER_HOST'
+        $effectiveEndpoint = $dockerHost
+    }
+    if (-not (Test-BackupDockerLocalEndpoint -Endpoint $effectiveEndpoint -Platform $Platform -Environment $Environment)) {
+        throw 'El endpoint Docker efectivo no pertenece a una lista local verificable.'
+    }
+    return [pscustomobject]@{
+        ContextName = $activeContext
+        ContextEndpoint = $contextEndpoint
+        Endpoint = $effectiveEndpoint
+        EndpointSource = $endpointSource
+        Platform = $Platform
+        HomeDirectory = Get-BackupDockerEnvironmentValue -Environment $Environment -Name 'HOME'
+    }
+}
+
+function Invoke-BackupDockerNativeCommand {
+    param(
+        [Parameter(Mandatory)][string]$DockerPath,
+        [Parameter(Mandatory)]$DockerEngine,
+        [Parameter(Mandatory)][string[]]$ArgumentList
+    )
+    $endpointEnvironment = @{ HOME = [string]$DockerEngine.HomeDirectory }
+    if (-not (Test-BackupDockerLocalEndpoint -Endpoint ([string]$DockerEngine.Endpoint) -Platform ([string]$DockerEngine.Platform) -Environment $endpointEnvironment)) {
+        throw 'El destino Docker fijado ya no pasa la validación local.'
+    }
+    if ($ArgumentList.Count -eq 0 -or $ArgumentList[0] -in @('--host','-H','--context','-c')) {
+        throw 'No se permite cambiar el motor Docker en un comando fijado.'
+    }
+    $saved = @{}
+    foreach ($name in @('DOCKER_HOST','DOCKER_CONTEXT','DOCKER_TLS_VERIFY','DOCKER_CERT_PATH')) {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name, [EnvironmentVariableTarget]::Process)
+        [Environment]::SetEnvironmentVariable($name, $null, [EnvironmentVariableTarget]::Process)
+    }
+    try {
+        $pinnedArguments = @('--host',[string]$DockerEngine.Endpoint) + @($ArgumentList)
+        return Invoke-BackupNativeCommand -FilePath $DockerPath -ArgumentList $pinnedArguments
+    } finally {
+        foreach ($name in $saved.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $saved[$name], [EnvironmentVariableTarget]::Process)
+        }
+    }
+}
+
+function Invoke-BackupDockerCheckedCommand {
+    param(
+        [Parameter(Mandatory)][string]$DockerPath,
+        [Parameter(Mandatory)]$DockerEngine,
+        [Parameter(Mandatory)][string[]]$ArgumentList,
+        [Parameter(Mandatory)][string]$Operation
+    )
+    $result = Invoke-BackupDockerNativeCommand -DockerPath $DockerPath -DockerEngine $DockerEngine -ArgumentList $ArgumentList
+    if ($null -eq $result -or $result.ExitCode -ne 0) { throw "$Operation falló. No se expuso la salida de Docker." }
+    return [string]$result.Output
 }
 
 function Resolve-BackupTool {
@@ -945,4 +1092,4 @@ function New-LaExclusivaBackupBundle {
         }
     }
 }
-Export-ModuleMember -Function Set-BackupNativeCommandOverride,Get-BackupRepositoryRoot,Test-BackupPathWithin,Assert-BackupPathOutsideRepository,ConvertTo-BackupRelativePath,New-LaExclusivaBackupBundle,Test-LaExclusivaBackupBundle,Invoke-LaExclusivaRestoreLab,Get-LaExclusivaOperationalReadiness
+Export-ModuleMember -Function Set-BackupNativeCommandOverride,Get-BackupRepositoryRoot,Test-BackupPathWithin,Assert-BackupPathOutsideRepository,ConvertTo-BackupRelativePath,New-LaExclusivaBackupBundle,Test-LaExclusivaBackupBundle,Invoke-LaExclusivaRestoreLab,Get-LaExclusivaOperationalReadiness,Resolve-BackupDockerEngine,Invoke-BackupDockerNativeCommand,Invoke-BackupDockerCheckedCommand
