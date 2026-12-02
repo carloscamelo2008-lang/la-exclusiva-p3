@@ -15,6 +15,9 @@ jobs:
       ((github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
         (github.event.pull_request.head.ref == 'feature/daniel-identity-users' ||
+         (github.event.pull_request.head.ref == 'feature/financial-acceptance-baseline' &&
+          github.event.pull_request.base.ref == 'develop' &&
+          github.event.pull_request.base.repo.full_name == github.repository) ||
          github.event.pull_request.head.ref == 'feature/identity-app-integration' ||
          github.event.pull_request.head.ref == 'feature/purchases-app-integration' ||
          github.event.pull_request.head.ref == 'feature/smart-reminders-security' ||
@@ -86,9 +89,15 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 36
         run: python3 database/validation/identity/test-pr36-authorization.py
       - name: Execute isolated migrations, integrations and recovery
+        env:
+          IDENTITY_LAB_AUTHORIZED: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/financial-acceptance-baseline' && github.event.pull_request.base.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository) && 'financial-acceptance' || env.IDENTITY_LAB_AUTHORIZED }}
+          LAB_SCENARIO: financial
         run: python3 database/validation/identity/actions-lab.py
       - name: Destroy only this job's laboratory
         if: always()
+        env:
+          IDENTITY_LAB_AUTHORIZED: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/financial-acceptance-baseline' && github.event.pull_request.base.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository) && 'financial-acceptance' || env.IDENTITY_LAB_AUTHORIZED }}
+          LAB_SCENARIO: financial
         run: python3 database/validation/identity/actions-lab.py --cleanup
       - name: Publish sanitized evidence
         if: always()

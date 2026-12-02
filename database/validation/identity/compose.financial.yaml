@@ -1,0 +1,16 @@
+services:
+  postgres:
+    environment:
+      PGDATA: /var/lib/postgresql/data
+    volumes:
+      - type: volume
+        source: postgres-data
+        target: /var/lib/postgresql/data
+        volume:
+          nocopy: true
+
+volumes:
+  postgres-data:
+    name: ${LAB_POSTGRES_VOLUME:?Financial acceptance requires a unique disposable PostgreSQL volume}
+    labels:
+      com.laexclusiva.purpose: financial-disposable-validation
