@@ -101,6 +101,17 @@ class PostgresStartupVerifierTest {
     }
 
     @Test
+    void rejectsSchemaWithoutSaleActorMigrationOrColumn() {
+        Fixture withoutVersion = new Fixture();
+        withoutVersion.v117Applied = false;
+        assertFailure(withoutVersion.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
+
+        Fixture withoutColumn = new Fixture();
+        withoutColumn.columns.get("sale").remove("registered_by_user_id");
+        assertFailure(withoutColumn.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
+    }
+
+    @Test
     void rejectsMissingCriticalColumn() {
         Fixture fixture = new Fixture();
         fixture.columns.get("customer").remove("legacy_credit_limit");
@@ -191,6 +202,7 @@ class PostgresStartupVerifierTest {
         private boolean v114Applied = true;
         private boolean v115Applied = true;
         private boolean v116Applied = true;
+        private boolean v117Applied = true;
         private boolean historyReadable = true;
 
         private Fixture() {
@@ -198,6 +210,7 @@ class PostgresStartupVerifierTest {
                 columns.put(table, new LinkedHashSet<>(Set.of("id")));
             }
             columns.get("schema_migration").add("version");
+            columns.get("sale").add("registered_by_user_id");
             columns.get("sale_line").add("historical_product_name");
             columns.get("customer_general_obligation").addAll(Set.of("pending_amount", "status"));
             columns.get("customer_general_debt_movement").add("obligation_id");
@@ -248,7 +261,7 @@ class PostgresStartupVerifierTest {
                     if (!historyReadable) {
                         throw new SQLException("Detalle interno", "42501");
                     }
-                    yield rows(new Object[][]{{v113Applied && v114Applied && v115Applied && v116Applied}});
+                    yield rows(new Object[][]{{v113Applied && v114Applied && v115Applied && v116Applied && v117Applied}});
                 }
                 default -> throw new AssertionError(method);
             });

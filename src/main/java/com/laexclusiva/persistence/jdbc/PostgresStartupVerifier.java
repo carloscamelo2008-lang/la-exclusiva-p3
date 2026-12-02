@@ -10,7 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Comprueba el contrato PostgreSQL del esquema comercial V116 sin modificar la base.
+ * Comprueba el contrato PostgreSQL del esquema comercial V117 sin modificar la base.
  * El arranque comercial lo ejecuta antes de mostrar el login o habilitar el alta inicial.
  */
 public final class PostgresStartupVerifier {
@@ -23,7 +23,7 @@ public final class PostgresStartupVerifier {
             "sale_payment.received_by_user_id", "customer_general_debt_movement.received_by_user_id",
             "customer_general_debt_movement.obligation_id", "customer_general_obligation.pending_amount",
             "customer_general_obligation.status", "stock_movement.actor_user_id", "sale.id", "schema_migration.version",
-            "sale_line.historical_product_name");
+            "sale_line.historical_product_name", "sale.registered_by_user_id");
 
     private static Map<String, List<String>> requiredPrivileges() {
         Map<String, List<String>> privileges = new LinkedHashMap<>();
@@ -152,9 +152,10 @@ public final class PostgresStartupVerifier {
                        AND EXISTS (SELECT FROM public.schema_migration WHERE version = 'V114')
                        AND EXISTS (SELECT FROM public.schema_migration WHERE version = 'V115')
                        AND EXISTS (SELECT FROM public.schema_migration WHERE version = 'V116')
+                       AND EXISTS (SELECT FROM public.schema_migration WHERE version = 'V117')
                     """)) {
                 if (!rows.next() || !rows.getBoolean(1)) {
-                    throw incompatible("Se requieren las migraciones V113, V114, V115 y V116 registradas.");
+                    throw incompatible("Se requieren las migraciones V113, V114, V115, V116 y V117 registradas.");
                 }
             }
         } catch (SQLException failure) {
