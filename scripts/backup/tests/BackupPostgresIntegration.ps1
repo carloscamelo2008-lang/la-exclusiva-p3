@@ -245,7 +245,7 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
                 $sharedRoot = [System.IO.Path]::GetFullPath($integrationState.RunRoot).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
                 $relative = $hostPath.Substring($sharedRoot.Length).TrimStart([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar).Replace('\','/')
                 $mapped.Add('/shared/' + $relative)
-            } else { $mapped.Add($arg) }
+            }
         }
         $nativeOutput = @(& $integrationState.DockerPath exec $integrationState.SourceContainer $tool @($mapped.ToArray()) 2>&1)
         $nativeCode = [int]$LASTEXITCODE
