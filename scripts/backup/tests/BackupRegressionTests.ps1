@@ -111,6 +111,33 @@ function Get-TestDockerRunCalls {
 function Get-TestDockerPinnedCalls {
     return @($script:State.DockerCalls | Where-Object { $_.Arguments.Count -gt 2 -and $_.Arguments[0] -eq '--host' })
 }
+function Assert-ValidatedDockerEngineRejected {
+    param([Parameter(Mandatory)][string]$CaseName, [Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$Endpoint, [Parameter(Mandatory)][string]$HomeDirectory)
+    Reset-FakeState
+    $engine = [pscustomobject]@{ Platform = $Platform; Endpoint = $Endpoint; HomeDirectory = $HomeDirectory }
+    $evidencePath = Join-Path $script:TestRoot ('restore-evidence-invalid-validated-engine-' + $CaseName + '.json')
+    $result = Invoke-LaExclusivaRestoreLab -BackupPath $bundle.BackupPath -DockerPath $script:FakeTools.docker -ValidatedDockerEngine $engine -EvidencePath $evidencePath
+    Assert-Equal $result.Status 'NO_EJECUTADA' 'Un objeto ValidatedDockerEngine inseguro no ejecuta el laboratorio'
+    Assert-True ($result.Status -cne 'APROBADA') 'Un endpoint inseguro nunca se informa como aprobado'
+    Assert-Equal $script:State.DockerCalls.Count 0 'La validación del objeto precede a cualquier invocación Docker'
+    $commands = @($script:State.DockerCalls | ForEach-Object {
+        $commandIndex = if ($_.Arguments.Count -gt 2 -and $_.Arguments[0] -eq '--host') { 2 } else { 0 }
+        if ($_.Arguments.Count -gt $commandIndex) { [string]$_.Arguments[$commandIndex] }
+    })
+    Assert-True ($commands -notcontains 'info') 'No invoca docker info para un objeto rechazado'
+    Assert-True ($commands -notcontains 'run') 'No invoca docker run para un objeto rechazado'
+    $imageInspectCalls = @($script:State.DockerCalls | Where-Object {
+        $commandIndex = if ($_.Arguments.Count -gt 2 -and $_.Arguments[0] -eq '--host') { 2 } else { 0 }
+        $_.Arguments.Count -gt ($commandIndex + 1) -and $_.Arguments[$commandIndex] -eq 'image' -and $_.Arguments[$commandIndex + 1] -eq 'inspect'
+    })
+    Assert-Equal $imageInspectCalls.Count 0 'No invoca docker image inspect para un objeto rechazado'
+    Assert-True (Test-Path -LiteralPath $evidencePath -PathType Leaf) 'Conserva evidencia de la ejecución rechazada'
+    $stored = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+    Assert-Equal $stored.status 'NO_EJECUTADA' 'La evidencia no declara una restauración exitosa'
+    Assert-True ($stored.status -cne 'APROBADA') 'La evidencia rechazada nunca declara APROBADA'
+    $approvedChecks = @($stored.checks | Where-Object { $_.status -eq 'aprobada' })
+    Assert-Equal $approvedChecks.Count 0 'La evidencia rechazada no contiene comprobaciones de restauración aprobadas'
+}
 $runner = {
     param([string]$FilePath, [string[]]$ArgumentList)
     function New-FakeNativeResult {
@@ -489,6 +516,15 @@ try {
             $index++
         }
     }
+    Invoke-Case 'ValidatedDockerEngine TCP remoto se rechaza antes de Docker y deja evidencia NO_EJECUTADA' {
+        Assert-ValidatedDockerEngineRejected -CaseName 'tcp' -Platform Linux -Endpoint 'tcp://127.0.0.1:2375' -HomeDirectory '/home/fixture'
+    }
+    Invoke-Case 'ValidatedDockerEngine SSH remoto se rechaza antes de Docker y deja evidencia NO_EJECUTADA' {
+        Assert-ValidatedDockerEngineRejected -CaseName 'ssh' -Platform Linux -Endpoint 'ssh://operator@example.invalid' -HomeDirectory '/home/fixture'
+    }
+    Invoke-Case 'ValidatedDockerEngine named pipe arbitrario se rechaza antes de Docker y deja evidencia NO_EJECUTADA' {
+        Assert-ValidatedDockerEngineRejected -CaseName 'named-pipe' -Platform Windows -Endpoint 'npipe:////./pipe/arbitrary_engine' -HomeDirectory 'C:\fixture'
+    }
     Invoke-Case 'restauración correcta simulada verifica aislamiento y limpieza' {
         Reset-FakeState
         $script:State.ExistingLabDatabase = '0'
@@ -525,6 +561,35 @@ try {
         $restoreCall = @($script:State.DockerCalls | Where-Object { $_.Arguments -contains '--single-transaction' })[0].Arguments
         foreach ($safe in @('--no-owner','--no-privileges','--exit-on-error','--single-transaction')) { Assert-True ($restoreCall -contains $safe) ('Falta opción segura ' + $safe) }
         foreach ($unsafe in @('--clean','--create','dropdb')) { Assert-True ($restoreCall -notcontains $unsafe) ('No debe usar opción destructiva ' + $unsafe) }
+    }
+    Invoke-Case 'ValidatedDockerEngine local previamente validado conserva endpoint en restauración y limpieza' {
+        Reset-FakeState
+        $script:State.ExistingLabDatabase = '0'
+        $platform = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'Windows' } else { 'Linux' }
+        $homeDirectory = if ($platform -eq 'Windows') { 'C:\fixture' } else { '/home/fixture' }
+        $engine = Resolve-BackupDockerEngine -DockerPath $script:FakeTools.docker -Platform $platform -Environment @{ HOME=$homeDirectory; DOCKER_HOST=''; DOCKER_CONTEXT='' }
+        Assert-Equal $engine.Endpoint $script:LocalDockerEndpoint 'El objeto positivo procede del resolvedor de endpoints locales'
+        $script:State.DockerCalls.Clear()
+        $script:State.DockerPinnedEnvironments.Clear()
+        $evidencePath = Join-Path $script:TestRoot 'restore-evidence-validated-local-engine.json'
+        $result = Invoke-LaExclusivaRestoreLab -BackupPath $bundle.BackupPath -DockerPath $script:FakeTools.docker -ValidatedDockerEngine $engine -EvidencePath $evidencePath
+        Assert-Equal $result.Status 'APROBADA' ('Un motor local previamente validado debe completar: ' + ($result.Issues -join '; '))
+        Assert-True $result.CleanupSucceeded 'La limpieza del ensayo local se completa'
+        Assert-Equal $script:State.StopCalls 1 'El contenedor se detiene durante la limpieza'
+        $stored = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+        Assert-Equal $stored.status 'APROBADA' 'La evidencia positiva corresponde a la restauración simulada completa'
+        $calls = @($script:State.DockerCalls.ToArray())
+        $pinnedCalls = Get-TestDockerPinnedCalls
+        Assert-True ($calls.Count -gt 5) 'La ruta con ValidatedDockerEngine ejecuta comprobación, restauración y limpieza'
+        Assert-Equal $pinnedCalls.Count $calls.Count 'Todas las llamadas Docker de la restauración recibida usan endpoint explícito'
+        foreach ($call in $calls) { Assert-Equal $call.Arguments[1] $engine.Endpoint 'El endpoint previamente validado se conserva incluso al limpiar' }
+        $subcommands = @($pinnedCalls | ForEach-Object { [string]$_.Arguments[2] })
+        foreach ($expected in @('info','image','run','exec','stop')) { Assert-True ($subcommands -contains $expected) ('El endpoint validado alcanza ' + $expected) }
+        $imageInspectCalls = @($pinnedCalls | Where-Object { $_.Arguments[2] -eq 'image' -and $_.Arguments[3] -eq 'inspect' })
+        Assert-True ($imageInspectCalls.Count -gt 0) 'La inspección de imagen usa el motor previamente validado'
+        foreach ($environment in $script:State.DockerPinnedEnvironments) {
+            Assert-True ([string]::IsNullOrEmpty($environment.DockerHost) -and [string]::IsNullOrEmpty($environment.DockerContext)) 'Las llamadas fijadas no heredan selectores Docker del entorno'
+        }
     }
     Invoke-Case 'desktop-linux conserva dockerDesktopLinuxEngine en info, run, exec y stop' {
         Reset-FakeState
