@@ -95,7 +95,7 @@ try {
     }
     if (-not $ready) { throw 'PostgreSQL fuente no quedó listo en 30 segundos.' }
 
-    $failedStage = 'instalación de migraciones V001–V115 en el laboratorio'
+    $failedStage = 'instalación de migraciones V001–V116 en el laboratorio'
     $installPath = Join-Path $repoRoot 'database/deployment/install.psql'
     $installContent = Get-Content -LiteralPath $installPath -Raw -ErrorAction Stop
     $migrationNameList = New-Object 'System.Collections.Generic.List[string]'
@@ -110,7 +110,7 @@ try {
         }
     }
     $migrationNames = $migrationNameList.ToArray()
-    if ($migrationNames.Count -ne 19) { throw ('El instalador contiene {0} inclusiones; se esperaban las 19 migraciones comerciales hasta V115.' -f $migrationNames.Count) }
+    if ($migrationNames.Count -ne 20) { throw ('El instalador contiene {0} inclusiones; se esperaban las 20 migraciones comerciales hasta V116.' -f $migrationNames.Count) }
     $labInstallContent = $installContent
     $migrationStagingDirectory = Join-Path $runRoot 'migrations'
     New-Item -ItemType Directory -Path $migrationStagingDirectory -ErrorAction Stop | Out-Null
@@ -143,8 +143,8 @@ VALUES ('BKP_FIXTURE_PRODUCT', 'ENTRY', 24, 'Fixture de integración', TIMESTAMP
 INSERT INTO public.sale (id, created_at, seller_id, customer_id, idempotency_key, request_fingerprint)
 VALUES ('BKP_FIXTURE_SALE', TIMESTAMP '2026-01-02 12:00:00', 'BKP_FIXTURE_SELLER', 'CLI-BACKUP-FIXTURE-001',
         'backup-fixture-sale-key', repeat('0', 64));
-INSERT INTO public.sale_line (sale_id, product_id, presentation_code, quantity, units_per_basket_snapshot, unit_price)
-VALUES ('BKP_FIXTURE_SALE', 'BKP_FIXTURE_PRODUCT', 'UNIT', 4, 24, 2500.00);
+INSERT INTO public.sale_line (sale_id, product_id, presentation_code, quantity, units_per_basket_snapshot, unit_price, historical_product_name)
+VALUES ('BKP_FIXTURE_SALE', 'BKP_FIXTURE_PRODUCT', 'UNIT', 4, 24, 2500.00, 'Producto ficticio');
 INSERT INTO public.sale_payment (sale_id, amount, occurred_at, idempotency_key)
 VALUES ('BKP_FIXTURE_SALE', 3000.00, TIMESTAMP '2026-01-02 12:00:00', 'backup-fixture-sale-payment');
 INSERT INTO public.cash_movement (direction, category, amount, occurred_at, description, idempotency_key,
@@ -172,11 +172,11 @@ COMMIT;
     [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/shared/fixture.sql') -Operation 'Carga de datos ficticios')
 
     $failedStage = 'respaldo real con pg_dump -Fc dentro del contenedor fuente'
-    $expectedFixture = '7000.00|Producto ficticio|330|24|NON_RETURNABLE_CAN|' + $imageName + '|2500.00|20|BKP_FIXTURE_SELLER|backup-fixture-sale-key|4|2500.00|3000.00|backup-fixture-sale-payment|3000.00|EFECTIVO|5000.00|3000.00|5000.00|true|true|true|2|24|4'
+    $expectedFixture = '7000.00|Producto ficticio|330|24|NON_RETURNABLE_CAN|' + $imageName + '|2500.00|20|BKP_FIXTURE_SELLER|backup-fixture-sale-key|4|2500.00|Producto ficticio|3000.00|backup-fixture-sale-payment|3000.00|EFECTIVO|5000.00|3000.00|5000.00|true|true|true|2|24|4'
     $fixtureValidationSql = @'
 SELECT c.balance::text || '|' || p.name || '|' || p.volume_ml::text || '|' || p.units_per_basket::text || '|' ||
        p.container_type || '|' || p.image_filename || '|' || price.price::text || '|' || i.total_units::text || '|' ||
-       seller.id || '|' || s.idempotency_key || '|' || sl.quantity::text || '|' || sl.unit_price::text || '|' ||
+       seller.id || '|' || s.idempotency_key || '|' || sl.quantity::text || '|' || sl.unit_price::text || '|' || sl.historical_product_name || '|' ||
        sp.amount::text || '|' || sp.idempotency_key || '|' || cm.amount::text || '|' || cm.payment_method || '|' ||
        o.original_amount::text || '|' || o.pending_amount::text || '|' || gdm.amount::text || '|' ||
        (gdm.obligation_id = o.id)::text || '|' || (s.seller_id = seller.id)::text || '|' ||
@@ -273,8 +273,8 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
     }
     if (-not $integrationState.FixtureConfirmed) { throw 'No se confirmó la comparación exacta de importes, cantidades y relaciones del fixture.' }
     $resultStatus = 'APROBADA'
-    Write-Output 'APROBADA: respaldo PostgreSQL real, archivos SHA-256, restauración aislada, V115, conteos y limpieza.'
-    Write-Output 'APROBADA: tras restaurar coinciden cliente, producto, inventario, venta, abono, caja y obligación general.'
+    Write-Output 'APROBADA: respaldo PostgreSQL real, archivos SHA-256, restauración aislada, V116, conteos y limpieza.'
+    Write-Output 'APROBADA: tras restaurar coinciden cliente, producto, inventario, venta, nombre histórico, abono, caja y obligación general.'
 } catch {
     $resultStatus = 'FALLIDA'
     Write-Output ('FALLIDA: etapa ' + $failedStage + '. ' + $_.Exception.Message)

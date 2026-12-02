@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Path $script:TestRoot -ErrorAction Stop | Out-Null
 $script:PassCount = 0
 $script:FailCount = 0
 $script:State = @{
-    Schema = @('V001','V004','V002','V100','V101','V102','V103','V104','V105','V106','V107','V108','V109','V110','V111','V112','V113','V114','V115')
+    Schema = @('V001','V004','V002','V100','V101','V102','V103','V104','V105','V106','V107','V108','V109','V110','V111','V112','V113','V114','V115','V116')
     Tables = @('beer_product','customer','sale')
     Images = @()
     RowCount = 1
@@ -177,12 +177,21 @@ try {
         Assert-Equal $bundle.Status 'VALIDO' 'El respaldo debe completarse'
         $check = Test-LaExclusivaBackupBundle -BackupPath $bundle.BackupPath -PgRestorePath $script:FakeTools.pg_restore
         Assert-Equal $check.Status 'VALIDO' 'El verificador debe aceptar el paquete'
-        Assert-Equal $check.Manifest.schemaVersions[-1] 'V115' 'El manifiesto registra V115'
+        Assert-Equal $check.Manifest.schemaVersions[-1] 'V116' 'El manifiesto registra V116'
         Assert-Equal $check.Manifest.files.Count 3 'Incluye volcado, foto y PDF'
         $script:ValidManifest = $check.Manifest
         $json = Get-Content -LiteralPath (Join-Path $bundle.BackupPath 'manifest.json') -Raw
         Assert-True (-not $json.Contains('password')) 'El manifiesto no incluye contraseña'
         Assert-BackupPathOutsideRepository -Path $bundle.BackupPath -RepositoryRoot $script:RepoRoot
+    }
+    Invoke-Case 'paquete anterior a V116 queda incompleto para el esquema actual' {
+        $copy = Copy-FakeBundle $bundle.BackupPath 'missing-v116'
+        $manifestPath = Join-Path $copy 'manifest.json'
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        $manifest.schemaVersions = @($manifest.schemaVersions | Where-Object { $_ -ne 'V116' })
+        $manifest | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+        $result = Test-LaExclusivaBackupBundle -BackupPath $copy -PgRestorePath $script:FakeTools.pg_restore
+        Assert-Equal $result.Status 'INCOMPLETO' 'El esquema V115 no se presenta como el esquema vigente V116'
     }
     Invoke-Case 'imagen faltante produce respaldo incompleto' {
         $copy = Copy-FakeBundle $bundle.BackupPath 'missing-image'
@@ -401,7 +410,7 @@ try {
         $result = Get-LaExclusivaOperationalReadiness -Environment $envMap -ImagesDirectory $script:ImagesDirectory -ReportsDirectory $script:ReportsDirectory
         $json = ConvertTo-Json -InputObject $result -Depth 10
         Assert-True (-not $json.Contains('never-print-this')) 'El resultado no incluye la contraseña'
-        $schema = $result.Checks | Where-Object { $_.requisito -eq 'Esquema requerido V115' }
+        $schema = $result.Checks | Where-Object { $_.requisito -eq 'Esquema requerido V116' }
         Assert-Equal $schema.estado 'PENDIENTE' 'Sin -InspectDatabase no se conecta ni migra'
     }
     Invoke-Case 'preparación rechaza modo memory en un equipo comercial' {

@@ -59,8 +59,8 @@ function Test-LaExclusivaBackupBundle {
         $null -eq $manifest.files -or $manifest.files.Count -lt 1) {
         return New-BackupVerificationResult 'CORRUPTO' 'La estructura del manifiesto no cumple el formato.' @('Estructura o versión de manifiesto inválida.') $manifest
     }
-    if ($manifest.schemaVersions -notcontains 'V115') {
-        return New-BackupVerificationResult 'INCOMPLETO' 'El paquete no declara el esquema requerido V115.' @('Falta V115 en el manifiesto.') $manifest
+    if ($manifest.schemaVersions -notcontains 'V116') {
+        return New-BackupVerificationResult 'INCOMPLETO' 'El paquete no declara el esquema requerido V116.' @('Falta V116 en el manifiesto.') $manifest
     }
     if ($manifest.database.contentFingerprintAlgorithm -cne 'pg-hashtextextended-xor-sum-v1' -or
         $null -eq $manifest.tableRowCounts -or $manifest.tableRowCounts.Count -lt 1) {
@@ -153,7 +153,7 @@ function Test-LaExclusivaBackupBundle {
             if ([string]::IsNullOrWhiteSpace($archiveList)) { return New-BackupVerificationResult 'CORRUPTO' 'pg_restore no encontró entradas en el volcado.' @('Archivo PostgreSQL inválido o vacío.') $manifest }
         } catch { return New-BackupVerificationResult 'CORRUPTO' 'pg_restore rechazó el volcado PostgreSQL.' @('El volcado PostgreSQL no se puede inspeccionar.') $manifest }
     }
-    return New-BackupVerificationResult 'VALIDO' ('Paquete íntegro: {0} archivos; esquema V115.' -f $expected.Count) @() $manifest
+    return New-BackupVerificationResult 'VALIDO' ('Paquete íntegro: {0} archivos; esquema V116.' -f $expected.Count) @() $manifest
 }
 
 function Get-LaExclusivaOperationalReadiness {
@@ -228,26 +228,26 @@ function Get-LaExclusivaOperationalReadiness {
         if (-not $urlMatch.Success -or -not $portValid -or $persistenceMode -cne 'postgres' -or
             [string]::IsNullOrWhiteSpace($dbUser) -or [string]::IsNullOrWhiteSpace($dbPassword) -or
             $urlMatch.Groups[3].Value -eq 'la_exclusiva_test') {
-            $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V115'; estado = 'INCUMPLIDO'; detalle = 'La configuración no identifica una base comercial local.' })
+            $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V116'; estado = 'INCUMPLIDO'; detalle = 'La configuración no identifica una base comercial local.' })
         } elseif (-not $ConfirmDatabaseName.Equals($urlMatch.Groups[3].Value, [System.StringComparison]::Ordinal)) {
-            $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V115'; estado = 'INCUMPLIDO'; detalle = 'La confirmación no coincide; no se conectó.' })
+            $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V116'; estado = 'INCUMPLIDO'; detalle = 'La confirmación no coincide; no se conectó.' })
         } else {
             try {
                 $tool = Resolve-BackupTool -Name 'psql' -Path $PsqlPath
                 $hostName = $urlMatch.Groups[1].Value
                 $port = if ($urlMatch.Groups[2].Success) { [int]$urlMatch.Groups[2].Value } else { 5432 }
                 $schema = Get-BackupPsqlOutput -PsqlPath $tool -HostName $hostName -Port $port -User $dbUser -Database $urlMatch.Groups[3].Value -Sql 'BEGIN READ ONLY; SELECT version FROM public.schema_migration ORDER BY version; ROLLBACK;' -Operation 'Lectura de esquema para preparación'
-                if ($schema -contains 'V115') {
-                    $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V115'; estado = 'COMPROBADO'; detalle = 'V115 está registrado; no se ejecutaron migraciones.' })
+                if ($schema -contains 'V116') {
+                    $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V116'; estado = 'COMPROBADO'; detalle = 'V116 está registrado; no se ejecutaron migraciones.' })
                 } else {
-                    $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V115'; estado = 'INCUMPLIDO'; detalle = 'V115 no está registrado; no se ejecutaron migraciones.' })
+                    $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V116'; estado = 'INCUMPLIDO'; detalle = 'V116 no está registrado; no se ejecutaron migraciones.' })
                 }
             } catch {
-                $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V115'; estado = 'INCUMPLIDO'; detalle = 'La lectura de esquema falló; no se ejecutaron migraciones.' })
+                $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V116'; estado = 'INCUMPLIDO'; detalle = 'La lectura de esquema falló; no se ejecutaron migraciones.' })
             }
         }
     } else {
-        $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V115'; estado = 'PENDIENTE'; detalle = 'Use -InspectDatabase y confirme el nombre; esta verificación no ejecuta migraciones.' })
+        $items.Add([pscustomobject]@{ requisito = 'Esquema requerido V116'; estado = 'PENDIENTE'; detalle = 'Use -InspectDatabase y confirme el nombre; esta verificación no ejecuta migraciones.' })
     }
     if ([string]::IsNullOrWhiteSpace($BackupPath)) {
         $items.Add([pscustomobject]@{ requisito = 'Respaldo verificable'; estado = 'PENDIENTE'; detalle = 'No se indicó un paquete para verificar.' })
@@ -405,7 +405,7 @@ function Invoke-LaExclusivaRestoreLab {
         $versionOutput = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', 'SELECT version FROM public.schema_migration ORDER BY version;') -Operation 'Validación de migraciones restauradas'
         $restoredVersions = @($versionOutput -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
         if (($restoredVersions -join ',') -cne (@($manifest.schemaVersions) -join ',')) { throw 'Las versiones restauradas no coinciden con el manifiesto.' }
-        if ($restoredVersions -notcontains 'V115') { throw 'El esquema restaurado no alcanza V115.' }
+        if ($restoredVersions -notcontains 'V116') { throw 'El esquema restaurado no alcanza V116.' }
         $tableChecks = New-Object 'System.Collections.Generic.List[object]'
         foreach ($entry in $manifest.tableRowCounts) {
             if ($entry.table -notmatch '^public\.[A-Za-z_][A-Za-z0-9_$]*$') { throw 'El manifiesto contiene un nombre de tabla no permitido.' }
@@ -435,7 +435,7 @@ function Invoke-LaExclusivaRestoreLab {
         $evidence.checks = @(
             [pscustomobject]@{ name = 'pg_restore --list'; status = 'aprobada' },
             [pscustomobject]@{ name = 'restore --exit-on-error --single-transaction'; status = 'aprobada' },
-            [pscustomobject]@{ name = 'migraciones hasta V115'; status = 'aprobada' },
+            [pscustomobject]@{ name = 'migraciones hasta V116'; status = 'aprobada' },
             [pscustomobject]@{ name = 'contenido y cantidades de tablas'; status = 'aprobada'; tableCount = $tableChecks.Count; algorithm = 'pg-hashtextextended-xor-sum-v1' },
             [pscustomobject]@{ name = 'referencias de fotografías'; status = 'aprobada'; imageCount = $restoredImages.Count },
             [pscustomobject]@{ name = 'archivos PDF y sus hashes'; status = 'aprobada'; pdfCount = $restoredReportCount }
@@ -716,7 +716,7 @@ function Get-BackupDatabaseSnapshot {
     $serverMajor = [int][Math]::Floor($serverVersionNum / 10000)
     $serverMinor = if ($serverMajor -ge 10) { $serverVersionNum % 10000 } else { [int][Math]::Floor(($serverVersionNum % 10000) / 100) }
     $versions = Get-BackupPsqlOutput -PsqlPath $PsqlPath -HostName $HostName -Port $Port -User $User -Database $Database -Sql 'SELECT version FROM public.schema_migration ORDER BY version;' -Operation 'Lectura de versiones de esquema'
-    if ($versions -notcontains 'V115') { throw 'La base no registra el esquema requerido hasta V115.' }
+    if ($versions -notcontains 'V116') { throw 'La base no registra el esquema requerido hasta V116.' }
     $tableRows = Get-BackupPsqlOutput -PsqlPath $PsqlPath -HostName $HostName -Port $Port -User $User -Database $Database -Sql "SELECT schemaname || '|' || tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public' ORDER BY tablename;" -Operation 'Inspección de tablas'
     if ($tableRows.Count -eq 0) { throw 'El esquema public no contiene tablas para respaldar.' }
     $countSelects = New-Object 'System.Collections.Generic.List[string]'

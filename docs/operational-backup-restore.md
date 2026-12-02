@@ -1,6 +1,6 @@
 # Respaldo y recuperación operativa
 
-Esta guía cubre PostgreSQL hasta V115, las fotografías locales de productos y los reportes PDF. El paquete contiene datos comerciales y puede contener estados de cuenta; trátalo como información confidencial.
+Esta guía cubre PostgreSQL hasta V116, las fotografías locales de productos y los reportes PDF. El paquete contiene datos comerciales y puede contener estados de cuenta; trátalo como información confidencial.
 
 ## Antes de crear un respaldo
 
@@ -62,7 +62,7 @@ docker pull postgres:18-bookworm@sha256:194e55feb2597b1465dbee81cc9fd8d204566cd2
   -BackupPath 'D:\Respaldos\backup-...'
 ```
 
-La restauración usa `--no-owner --no-privileges --exit-on-error --single-transaction`, comprueba V115, compara conteos y huellas de las filas, valida las referencias y bytes de fotografías y comprueba los hashes de los PDF copiados al área temporal. El límite temporal para los datos PostgreSQL es 4 GiB por omisión; puedes ajustarlo con `-LabStorageGiB` entre 1 y 64 según el espacio que requiera la copia restaurada y la memoria disponible para Docker. El archivo comprimido recibe un área temporal calculada a partir de su tamaño, con un máximo de 64 GiB. Si se agota el espacio, el ensayo falla y no toca bases preexistentes. Registra un JSON de evidencia junto al paquete y elimina el clúster y los archivos temporales que creó. Conserva esa evidencia fuera del repositorio. `NO_EJECUTADA` significa que el paquete no fue restaurado; nunca lo cuentes como éxito. `FALLIDA` requiere investigar y repetir el ensayo después de corregir la causa.
+La restauración usa `--no-owner --no-privileges --exit-on-error --single-transaction`, comprueba V116, compara conteos y huellas de las filas, valida las referencias y bytes de fotografías y comprueba los hashes de los PDF copiados al área temporal. El límite temporal para los datos PostgreSQL es 4 GiB por omisión; puedes ajustarlo con `-LabStorageGiB` entre 1 y 64 según el espacio que requiera la copia restaurada y la memoria disponible para Docker. El archivo comprimido recibe un área temporal calculada a partir de su tamaño, con un máximo de 64 GiB. Si se agota el espacio, el ensayo falla y no toca bases preexistentes. Registra un JSON de evidencia junto al paquete y elimina el clúster y los archivos temporales que creó. Conserva esa evidencia fuera del repositorio. `NO_EJECUTADA` significa que el paquete no fue restaurado; nunca lo cuentes como éxito. `FALLIDA` requiere investigar y repetir el ensayo después de corregir la causa.
 
 Las huellas de datos usan conteo, XOR y suma de `hashtextextended` por fila para comparar contenido con coste de memoria acotado. Sirven para detectar cambios accidentales durante el respaldo o restauración; no son una firma criptográfica ni sustituyen la protección del manifiesto.
 
@@ -94,6 +94,6 @@ La lectura solo consulta `schema_migration`; no instala ni cambia versiones. La 
 
 ## Evidencia y límites de esta fase
 
-La rama de esta fase parte de `origin/develop` en `fff15de1f2365dac0c33c732fee55c1418158031`. El área original de `feature/commercial-reports` se dejó intacta. Se revisaron los PR integrados #36, #38, #39 y #40, así como los archivos del PR #41 que sigue en revisión. Los cambios de respaldo no modifican las reglas de ventas, abonos, caja, cartera ni obligaciones, ni los archivos del PR #41.
+La fase inició desde `origin/develop` en `fff15de1f2365dac0c33c732fee55c1418158031`. Mientras se implementaba, el PR #41 de Jesús se integró y `develop` avanzó a `f96c0ec4ab8f20130b34581fab7bdbbab21d5fdd`; la rama de esta fase se rebasó sobre ese commit para conservar V116 y las contribuciones integradas. El área original de `feature/commercial-reports` se dejó intacta. Los cambios de respaldo no modifican las reglas de ventas, abonos, caja, cartera ni obligaciones, ni editan los archivos aportados por el PR #41.
 
-En el equipo de desarrollo se detectó PowerShell 7.6.9 y Git 2.45. No estaban disponibles Java 17, Maven, Docker ni `psql`/`pg_dump`/`pg_restore`; por eso la restauración PostgreSQL real y `mvn clean verify` deben confirmarse en GitHub Actions antes de aceptar la entrega. No se conectó ninguna base comercial. El flujo de integración de esta fase instala V115 en un contenedor temporal con datos completamente ficticios, comprueba ventas, pagos, caja, inventario y obligación general, y nunca accede al PR #41.
+En el equipo de desarrollo se detectó PowerShell 7.6.9 y Git 2.45. No estaban disponibles Java 17, Maven, Docker ni `psql`/`pg_dump`/`pg_restore`; por eso la restauración PostgreSQL real y `mvn clean verify` deben confirmarse en GitHub Actions antes de aceptar la entrega. No se conectó ninguna base comercial. El flujo de integración de esta fase instala V116 en un contenedor temporal con datos completamente ficticios, comprueba ventas, abonos, caja, inventario, obligación general y el nombre histórico del producto de la venta.
