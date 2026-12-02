@@ -161,7 +161,6 @@ COMMIT;
     [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/shared/fixture.sql') -Operation 'Carga de datos ficticios')
 
     $failedStage = 'respaldo real con pg_dump -Fc dentro del contenedor fuente'
-    $script:IntegrationFixtureConfirmed = $false
     $expectedFixture = '7000.00|Producto ficticio|330|24|NON_RETURNABLE_CAN|' + $imageName + '|2500.00|20|BKP_FIXTURE_SELLER|backup-fixture-sale-key|4|2500.00|3000.00|backup-fixture-sale-payment|3000.00|EFECTIVO|5000.00|3000.00|5000.00|true|true|true|2|24|4'
     $fixtureValidationSql = @'
 SELECT c.balance::text || '|' || p.name || '|' || p.volume_ml::text || '|' || p.units_per_basket::text || '|' ||
@@ -190,11 +189,19 @@ CROSS JOIN LATERAL (
 ) stock
 WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
 '@
+    $integrationState = [pscustomobject]@{
+        DockerPath = $dockerPath
+        RunRoot = $runRoot
+        SourceContainer = $containerName
+        FixtureValidationSql = $fixtureValidationSql
+        ExpectedFixture = $expectedFixture
+        FixtureConfirmed = $false
+    }
     $runner = {
         param([string]$FilePath, [string[]]$ArgumentList)
         $tool = [System.IO.Path]::GetFileNameWithoutExtension($FilePath).ToLowerInvariant()
         if ($tool -eq 'docker') {
-            $nativeOutput = @(& $script:IntegrationDockerPath @ArgumentList 2>&1)
+            $nativeOutput = @(& $integrationState.DockerPath @ArgumentList 2>&1)
             $nativeCode = [int]$LASTEXITCODE
             $nativeText = [string]::Join([Environment]::NewLine, @($nativeOutput | ForEach-Object { $_.ToString() }))
             if ($nativeCode -eq 0 -and $ArgumentList.Count -gt 2 -and $ArgumentList[0] -eq 'exec' -and
@@ -203,13 +210,13 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
                 if ($databaseIndex -lt 0 -or $databaseIndex + 1 -ge $ArgumentList.Count) { return [pscustomobject]@{ ExitCode = 86; Output = 'Fixture de restauración sin base de destino identificable.' } }
                 $restoreContainer = [string]$ArgumentList[1]
                 $restoreDatabase = [string]$ArgumentList[$databaseIndex + 1]
-                $fixtureOutput = @(& $script:IntegrationDockerPath exec $restoreContainer psql -X -q -A -t -F '|' -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 55432 -U postgres -d $restoreDatabase -c $script:IntegrationFixtureValidationSql 2>&1)
+                $fixtureOutput = @(& $integrationState.DockerPath exec $restoreContainer psql -X -q -A -t -F '|' -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 55432 -U postgres -d $restoreDatabase -c $integrationState.FixtureValidationSql 2>&1)
                 $fixtureCode = [int]$LASTEXITCODE
                 $fixtureText = [string]::Join([Environment]::NewLine, @($fixtureOutput | ForEach-Object { $_.ToString() })).Trim()
-                if ($fixtureCode -ne 0 -or $fixtureText -cne $script:IntegrationExpectedFixture) {
+                if ($fixtureCode -ne 0 -or $fixtureText -cne $integrationState.ExpectedFixture) {
                     return [pscustomobject]@{ ExitCode = 86; Output = 'Los valores comerciales ficticios o sus relaciones no coinciden tras restaurar.' }
                 }
-                $script:IntegrationFixtureConfirmed = $true
+                $integrationState.FixtureConfirmed = $true
             }
             return [pscustomobject]@{ ExitCode = $nativeCode; Output = $nativeText }
         }
@@ -221,22 +228,17 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
             if ($arg -in @('--file','--list') -and $index + 1 -lt $ArgumentList.Count) {
                 $index++
                 $hostPath = [System.IO.Path]::GetFullPath([string]$ArgumentList[$index])
-                if (-not (Test-BackupPathWithin -Path $hostPath -Root $script:IntegrationRunRoot)) {
+                if (-not (Test-BackupPathWithin -Path $hostPath -Root $integrationState.RunRoot)) {
                     return [pscustomobject]@{ ExitCode = 2; Output = '' }
                 }
-                $sharedRoot = [System.IO.Path]::GetFullPath($script:IntegrationRunRoot).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+                $sharedRoot = [System.IO.Path]::GetFullPath($integrationState.RunRoot).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
                 $relative = $hostPath.Substring($sharedRoot.Length).TrimStart([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar).Replace('\','/')
                 $mapped.Add('/shared/' + $relative)
             } else { $mapped.Add($arg) }
         }
-        $nativeOutput = @(& $script:IntegrationDockerPath exec $script:IntegrationSourceContainer $tool @($mapped.ToArray()) 2>&1)
+        $nativeOutput = @(& $integrationState.DockerPath exec $integrationState.SourceContainer $tool @($mapped.ToArray()) 2>&1)
         return [pscustomobject]@{ ExitCode = [int]$LASTEXITCODE; Output = [string]::Join([Environment]::NewLine, @($nativeOutput | ForEach-Object { $_.ToString() })) }
     }.GetNewClosure()
-    $script:IntegrationDockerPath = $dockerPath
-    $script:IntegrationRunRoot = $runRoot
-    $script:IntegrationSourceContainer = $containerName
-    $script:IntegrationFixtureValidationSql = $fixtureValidationSql
-    $script:IntegrationExpectedFixture = $expectedFixture
     Set-BackupNativeCommandOverride -CommandRunner $runner
     $runnerInstalled = $true
     $backup = New-LaExclusivaBackupBundle -DatabaseName 'la_exclusiva_test' -DatabaseUser 'postgres' -HostName '127.0.0.1' -Port 55432 `
@@ -258,7 +260,7 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
     if ($evidence.status -ne 'APROBADA' -or $evidence.cleanup.containerStopped -ne $true -or $evidence.cleanup.temporaryFilesRemoved -ne $true) {
         throw 'La evidencia de restauración o limpieza no confirma éxito completo.'
     }
-    if (-not $script:IntegrationFixtureConfirmed) { throw 'No se confirmó la comparación exacta de importes, cantidades y relaciones del fixture.' }
+    if (-not $integrationState.FixtureConfirmed) { throw 'No se confirmó la comparación exacta de importes, cantidades y relaciones del fixture.' }
     $resultStatus = 'APROBADA'
     Write-Output 'APROBADA: respaldo PostgreSQL real, archivos SHA-256, restauración aislada, V115, conteos y limpieza.'
     Write-Output 'APROBADA: tras restaurar coinciden cliente, producto, inventario, venta, abono, caja y obligación general.'
