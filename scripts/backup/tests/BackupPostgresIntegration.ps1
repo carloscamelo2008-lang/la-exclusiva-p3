@@ -248,7 +248,15 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
             } else { $mapped.Add($arg) }
         }
         $nativeOutput = @(& $integrationState.DockerPath exec $integrationState.SourceContainer $tool @($mapped.ToArray()) 2>&1)
-        return [pscustomobject]@{ ExitCode = [int]$LASTEXITCODE; Output = [string]::Join([Environment]::NewLine, @($nativeOutput | ForEach-Object { $_.ToString() })) }
+        $nativeCode = [int]$LASTEXITCODE
+        $nativeText = [string]::Join([Environment]::NewLine, @($nativeOutput | ForEach-Object { $_.ToString() }))
+        if ($nativeCode -ne 0) {
+            $detail = $nativeText.Trim()
+            if ($detail.Length -gt 1200) { $detail = $detail.Substring($detail.Length - 1200) }
+            if ([string]::IsNullOrWhiteSpace($detail)) { $detail = 'El cliente del laboratorio no devolvió diagnóstico.' }
+            throw ('Herramienta PostgreSQL del laboratorio (' + $tool + ') falló con código ' + $nativeCode + ': ' + $detail)
+        }
+        return [pscustomobject]@{ ExitCode = $nativeCode; Output = $nativeText }
     }.GetNewClosure()
     Set-BackupNativeCommandOverride -CommandRunner $runner
     $runnerInstalled = $true
