@@ -46,7 +46,12 @@ function Invoke-DockerChecked {
     $output = @(& $script:IntegrationDockerPath @Arguments 2>&1)
     $code = [int]$LASTEXITCODE
     $text = [string]::Join([Environment]::NewLine, @($output | ForEach-Object { $_.ToString() }))
-    if ($code -ne 0) { throw ($Operation + ' falló (código ' + $code + ').') }
+    if ($code -ne 0) {
+        $detail = $text.Trim()
+        if ($detail.Length -gt 1600) { $detail = $detail.Substring($detail.Length - 1600) }
+        if ([string]::IsNullOrWhiteSpace($detail)) { $detail = 'El proceso no devolvió diagnóstico.' }
+        throw ($Operation + ' falló (código ' + $code + '): ' + $detail)
+    }
     return $text
 }
 function Assert-IntegrationTreeNoLinks {
