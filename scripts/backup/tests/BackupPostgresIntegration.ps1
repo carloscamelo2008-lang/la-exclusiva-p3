@@ -90,7 +90,7 @@ try {
     }
     if (-not $ready) { throw 'PostgreSQL fuente no quedó listo en 30 segundos.' }
 
-    $failedStage = 'instalación de migraciones V001–V117 en el laboratorio'
+    $failedStage = 'instalación de migraciones V001–V118 en el laboratorio'
     $installPath = Join-Path $repoRoot 'database/deployment/install.psql'
     $installContent = Get-Content -LiteralPath $installPath -Raw -ErrorAction Stop
     $migrationNameList = New-Object 'System.Collections.Generic.List[string]'
@@ -105,8 +105,8 @@ try {
         }
     }
     $migrationNames = $migrationNameList.ToArray()
-    if ($migrationNames.Count -ne 21) { throw ('El instalador contiene {0} inclusiones; se esperaban las 21 migraciones comerciales hasta V117.' -f $migrationNames.Count) }
-    if ($migrationNames[-1] -cne 'V117__sale_registered_by_user_id.sql') { throw 'La última inclusión del instalador debe ser V117.' }
+    if ($migrationNames.Count -ne 22) { throw ('El instalador contiene {0} inclusiones; se esperaban las 22 migraciones comerciales hasta V118.' -f $migrationNames.Count) }
+    if ($migrationNames[-1] -cne 'V118__supplier_obligations_and_payments.sql') { throw 'La última inclusión del instalador debe ser V118.' }
     $labInstallContent = $installContent
     $migrationStagingDirectory = Join-Path $runRoot 'migrations'
     New-Item -ItemType Directory -Path $migrationStagingDirectory -ErrorAction Stop | Out-Null
@@ -288,7 +288,7 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
     }
     if (-not $integrationState.FixtureConfirmed) { throw 'No se confirmó la comparación exacta de importes, cantidades y relaciones del fixture.' }
     $resultStatus = 'APROBADA'
-    Write-Output 'APROBADA: respaldo PostgreSQL real, archivos SHA-256, restauración aislada, V117, conteos y limpieza.'
+    Write-Output 'APROBADA: respaldo PostgreSQL real, archivos SHA-256, restauración aislada, V118, conteos y limpieza.'
     Write-Output 'APROBADA: tras restaurar coinciden cliente, producto, inventario, venta, nombre histórico, abono, caja y obligación general.'
 } catch {
     $resultStatus = 'FALLIDA'

@@ -14,7 +14,7 @@ $script:OriginalDockerContext = [Environment]::GetEnvironmentVariable('DOCKER_CO
 [Environment]::SetEnvironmentVariable('DOCKER_HOST',$null,[EnvironmentVariableTarget]::Process)
 [Environment]::SetEnvironmentVariable('DOCKER_CONTEXT',$null,[EnvironmentVariableTarget]::Process)
 $script:State = @{
-    Schema = @('V001','V004','V002','V100','V101','V102','V103','V104','V105','V106','V107','V108','V109','V110','V111','V112','V113','V114','V115','V116','V117')
+    Schema = @('V001','V004','V002','V100','V101','V102','V103','V104','V105','V106','V107','V108','V109','V110','V111','V112','V113','V114','V115','V116','V117','V118')
     Tables = @('beer_product','customer','sale')
     Images = @()
     RowCount = 1
@@ -248,21 +248,40 @@ try {
         Assert-Equal $bundle.Status 'VALIDO' 'El respaldo debe completarse'
         $check = Test-LaExclusivaBackupBundle -BackupPath $bundle.BackupPath -PgRestorePath $script:FakeTools.pg_restore
         Assert-Equal $check.Status 'VALIDO' 'El verificador debe aceptar el paquete'
-        Assert-Equal $check.Manifest.schemaVersions[-1] 'V117' 'El manifiesto registra V117'
+        Assert-Equal $check.Manifest.schemaVersions[-1] 'V118' 'El manifiesto registra V118'
         Assert-Equal $check.Manifest.files.Count 3 'Incluye volcado, foto y PDF'
         $script:ValidManifest = $check.Manifest
         $json = Get-Content -LiteralPath (Join-Path $bundle.BackupPath 'manifest.json') -Raw
         Assert-True (-not $json.Contains('password')) 'El manifiesto no incluye contraseña'
         Assert-BackupPathOutsideRepository -Path $bundle.BackupPath -RepositoryRoot $script:RepoRoot
     }
-    Invoke-Case 'paquete anterior a V117 queda incompleto para el esquema actual' {
+    Invoke-Case 'carpetas de fotos y reportes vacías generan paquete válido' {
+        Reset-FakeState
+        $emptyImages = Join-Path $script:TestRoot 'empty-images'
+        $emptyReports = Join-Path $script:TestRoot 'empty-reports'
+        $emptyDestination = Join-Path $script:TestRoot 'empty-bundle'
+        New-Item -ItemType Directory -Path $emptyImages,$emptyReports -ErrorAction Stop | Out-Null
+        $previousImages = $script:State.Images
+        $script:State.Images = @()
+        try {
+            $emptyBundle = New-LaExclusivaBackupBundle -DatabaseName 'la_exclusiva_test' -DatabaseUser 'postgres' -HostName 'localhost' -Port 5432 -DestinationRoot $emptyDestination -ImagesDirectory $emptyImages -ReportsDirectory $emptyReports -ConfirmDatabaseName 'la_exclusiva_test' -MaintenanceWindowConfirmed -PsqlPath $script:FakeTools.psql -PgDumpPath $script:FakeTools.pg_dump -PgRestorePath $script:FakeTools.pg_restore
+            Assert-Equal $emptyBundle.Status 'VALIDO' 'Las fuentes vacías deben completar el respaldo'
+            Assert-Equal $emptyBundle.FileCount 1 'El paquete vacío de adjuntos conserva solo el volcado de la base'
+            $check = Test-LaExclusivaBackupBundle -BackupPath $emptyBundle.BackupPath -PgRestorePath $script:FakeTools.pg_restore
+            Assert-Equal $check.Status 'VALIDO' 'El verificador acepta el paquete sin imágenes ni reportes'
+            Assert-Equal $check.Manifest.files.Count 1 'El manifiesto solo contiene el volcado PostgreSQL'
+        } finally {
+            $script:State.Images = $previousImages
+        }
+    }
+    Invoke-Case 'paquete anterior a V118 queda incompleto para el esquema actual' {
         $copy = Copy-FakeBundle $bundle.BackupPath 'missing-v116'
         $manifestPath = Join-Path $copy 'manifest.json'
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        $manifest.schemaVersions = @($manifest.schemaVersions | Where-Object { $_ -ne 'V117' })
+        $manifest.schemaVersions = @($manifest.schemaVersions | Where-Object { $_ -ne 'V118' })
         $manifest | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $manifestPath -Encoding utf8
         $result = Test-LaExclusivaBackupBundle -BackupPath $copy -PgRestorePath $script:FakeTools.pg_restore
-        Assert-Equal $result.Status 'INCOMPLETO' 'El esquema V116 no se presenta como el esquema vigente V117'
+        Assert-Equal $result.Status 'INCOMPLETO' 'El esquema V117 no se presenta como el esquema vigente V118'
     }
     Invoke-Case 'imagen faltante produce respaldo incompleto' {
         $copy = Copy-FakeBundle $bundle.BackupPath 'missing-image'
@@ -659,7 +678,7 @@ try {
         $result = Get-LaExclusivaOperationalReadiness -Environment $envMap -ImagesDirectory $script:ImagesDirectory -ReportsDirectory $script:ReportsDirectory
         $json = ConvertTo-Json -InputObject $result -Depth 10
         Assert-True (-not $json.Contains('never-print-this')) 'El resultado no incluye la contraseña'
-        $schema = $result.Checks | Where-Object { $_.requisito -eq 'Esquema requerido V117' }
+        $schema = $result.Checks | Where-Object { $_.requisito -eq 'Esquema requerido V118' }
         Assert-Equal $schema.estado 'PENDIENTE' 'Sin -InspectDatabase no se conecta ni migra'
     }
     Invoke-Case 'preparación rechaza modo memory en un equipo comercial' {

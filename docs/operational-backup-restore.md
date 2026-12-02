@@ -1,6 +1,6 @@
 # Respaldo y recuperación operativa
 
-Esta guía cubre PostgreSQL hasta V117 (21 migraciones comerciales), las fotografías locales de productos y los reportes PDF. El paquete contiene datos comerciales y puede contener estados de cuenta; trátalo como información confidencial.
+Esta guía cubre PostgreSQL hasta V118 (22 migraciones comerciales), las fotografías locales de productos y los reportes PDF. El paquete contiene datos comerciales y puede contener estados de cuenta; trátalo como información confidencial.
 
 ## Antes de crear un respaldo
 
@@ -63,13 +63,24 @@ El laboratorio crea un clúster y una base nuevos en Docker con la imagen Postgr
   -BackupPath 'D:\Respaldos\backup-...'
 ```
 
-La restauración usa `--no-owner --no-privileges --exit-on-error --single-transaction`, comprueba el registro de V117, compara conteos y huellas de las filas, valida las referencias y bytes de fotografías y comprueba los hashes de los PDF copiados al área temporal. El límite temporal para los datos PostgreSQL es 4 GiB por omisión; puedes ajustarlo con `-LabStorageGiB` entre 1 y 64 según el espacio que requiera la copia restaurada y la memoria disponible para Docker. El archivo comprimido recibe un área temporal calculada a partir de su tamaño, con un máximo de 64 GiB. Si se agota el espacio, el ensayo falla y no toca bases preexistentes. Registra un JSON de evidencia junto al paquete y elimina el clúster y los archivos temporales que creó. Conserva esa evidencia fuera del repositorio. `NO_EJECUTADA` significa que el paquete no fue restaurado; nunca lo cuentes como éxito. `FALLIDA` requiere investigar y repetir el ensayo después de corregir la causa.
+La restauración usa `--no-owner --no-privileges --exit-on-error --single-transaction`, comprueba el registro de V118, compara conteos y huellas de las filas, valida las referencias y bytes de fotografías y comprueba los hashes de los PDF copiados al área temporal. El límite temporal para los datos PostgreSQL es 4 GiB por omisión; puedes ajustarlo con `-LabStorageGiB` entre 1 y 64 según el espacio que requiera la copia restaurada y la memoria disponible para Docker. El archivo comprimido recibe un área temporal calculada a partir de su tamaño, con un máximo de 64 GiB. Si se agota el espacio, el ensayo falla y no toca bases preexistentes. Registra un JSON de evidencia junto al paquete y elimina el clúster y los archivos temporales que creó. Conserva esa evidencia fuera del repositorio. `NO_EJECUTADA` significa que el paquete no fue restaurado; nunca lo cuentes como éxito. `FALLIDA` requiere investigar y repetir el ensayo después de corregir la causa.
 
 Las huellas de datos usan conteo, XOR y suma de `hashtextextended` por fila para comparar contenido con coste de memoria acotado. Sirven para detectar cambios accidentales durante el respaldo o restauración; no son una firma criptográfica ni sustituyen la protección del manifiesto.
 
-## Ensayo incremental de V116 a V117
+## Ensayo incremental de V117 a V118
 
-Ejecuta este procedimiento exclusivamente sobre una copia de ensayo aislada y con datos ficticios. El verificador de respaldos vigente exige V117. Para obtener la copia inicial, usa un respaldo V116 verificado con las herramientas de esa versión y registra sus conteos y huellas antes del ensayo.
+Ejecuta este procedimiento exclusivamente sobre una copia aislada con datos ficticios. Conserva un respaldo V117 y registra sus conteos y huellas antes de ensayar. El instalador completo está reservado a un esquema `public` vacío.
+
+1. Restaura la copia V117 en un clúster dedicado. Confirma servidor, base y rol instalador; comprueba que V117 esté registrado y V118 ausente.
+2. Con la aplicación detenida, aplica únicamente [V118](../database/migrations/V118__supplier_obligations_and_payments.sql) con `psql -X -v ON_ERROR_STOP=1`.
+3. Comprueba las tablas `supplier_obligation` y `supplier_obligation_payment`, sus claves, límites de saldo, huellas, medios de pago y referencia obligatoria a `cash_movement`. Verifica que la clasificación de Caja admita el egreso de abono proveedor para ese origen y que no se hayan creado obligaciones o pagos ficticios.
+4. Registra V118 una vez en `schema_migration`, aplica los privilegios mínimos de `database/README.md`, y compara conteos y huellas existentes con el respaldo inicial. Ejecuta el verificador de arranque, el recorrido de obligaciones y pagos en la base aislada y un ensayo de respaldo/restauración V118. No vuelvas a ejecutar el DDL si se confirmó; inspecciona el estado antes de reparar un registro de versión incompleto.
+
+Los importes deben confirmarse con el negocio; no se asignan a partir de pedidos o recepciones. V118 no define vencimientos ni intereses.
+
+## Ensayo incremental de V116 a V117 (histórico)
+
+Este procedimiento se conserva como evidencia histórica y no prepara un paquete válido para el verificador actual, que exige V118. Para el esquema vigente, sigue el ensayo incremental de V117 a V118 anterior. Si necesitas reproducir esta transición histórica, hazlo solo en una copia aislada con herramientas de respaldo V117 y registra conteos y huellas antes de empezar.
 
 1. Restaura la copia en un clúster dedicado y confirma el servidor, la base de ensayo y el rol instalador. Comprueba que `public.schema_migration` registra las 20 versiones hasta V116, que V117 está ausente y que `public.sale.registered_by_user_id` aún no existe.
 2. Con la aplicación detenida en el entorno de ensayo, ejecuta con `psql -X` y `ON_ERROR_STOP=1` únicamente [V117](../database/migrations/V117__sale_registered_by_user_id.sql). El instalador completo está reservado para esquemas vacíos.
@@ -104,7 +115,7 @@ La lectura solo consulta `schema_migration`; no instala ni cambia versiones. La 
 
 ## Evidencia y límites de esta fase
 
-Los resultados de la auditoría original documentados a continuación corresponden a V116 y se conservan como evidencia histórica. La referencia operativa vigente es V117.
+Los resultados de la auditoría original documentados a continuación corresponden a V116 y se conservan como evidencia histórica. La referencia operativa vigente es V118.
 
 La fase comenzó desde `origin/develop` en `fff15de1f2365dac0c33c732fee55c1418158031`. Históricamente, durante esa implementación, el PR #41 de Jesús se integró y `develop` avanzó a `f96c0ec4ab8f20130b34581fab7bdbbab21d5fdd`; entonces se rebasó la rama para conservar V116 y las contribuciones integradas. En la auditoría correctiva, `git fetch origin` confirmó que `origin/develop`, la base del PR #42 y su merge-base estaban en `f96c0ec4ab8f20130b34581fab7bdbbab21d5fdd`, así que no hizo falta merge ni rebase. El PR #42 seguía abierto y sin integrar. Esta corrección actualiza de forma acotada los conteos vigentes en `database/README.md` y `database/migrations/README.md`, que también habían sido editados por el PR #41 ya integrado; no cambia las migraciones ni el código aportado por Jesús. Tampoco altera las reglas de ventas, abonos, caja, cartera ni obligaciones. El área original de `feature/commercial-reports` se dejó intacta.
 
