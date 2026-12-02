@@ -15,12 +15,15 @@ import com.laexclusiva.model.CashSnapshot;
 import com.laexclusiva.model.ContainerType;
 import com.laexclusiva.model.Customer;
 import com.laexclusiva.model.GeneralDebtMovementType;
+import com.laexclusiva.model.InsufficientStockException;
 import com.laexclusiva.model.MovementType;
+import com.laexclusiva.model.Permission;
 import com.laexclusiva.model.Sale;
 import com.laexclusiva.model.SalePresentation;
 import com.laexclusiva.model.Seller;
 import com.laexclusiva.model.StockMovement;
 import com.laexclusiva.model.StockRequest;
+import com.laexclusiva.model.UserRole;
 import com.laexclusiva.repository.CashMovementRepository;
 import com.laexclusiva.repository.CashMovementRepository.SaveResult;
 import com.laexclusiva.repository.CustomerBalanceAdjuster;
@@ -45,6 +48,8 @@ import com.laexclusiva.service.CustomerGeneralDebtWorkflow;
 import com.laexclusiva.service.CustomerGeneralDebtWorkflowJdbc;
 import com.laexclusiva.service.JdbcSalesWorkflow;
 import com.laexclusiva.service.SalesWorkflow;
+import com.laexclusiva.ui.ApplicationServices;
+import com.laexclusiva.testutil.IdentityTestFixture;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -89,6 +94,7 @@ class FinancialOperationsPostgresIntegrationTest {
     private String sellerId;
     private String productId;
     private String saleId;
+    private String saleIdempotencyKey;
     private String manualKeyPrefix;
     private boolean customerCreated;
     private boolean sellerCreated;
@@ -154,9 +160,138 @@ class FinancialOperationsPostgresIntegrationTest {
 
         sales = new JdbcSalesWorkflow(products, customers, sellers, salesRepository, salesRepository,
                 salesDebt, balances, inventory, stockMovements, transactions, cashRepository);
+        saleIdempotencyKey = "finance-sale-" + token;
         Sale sale = sales.registerSale(List.of(new StockRequest(productId, SalePresentation.UNIT, 1)),
-                sellerId, customerId, new BigDecimal("20.00"), "finance-sale-" + token);
+                sellerId, customerId, new BigDecimal("20.00"), saleIdempotencyKey);
         saleId = sale.getId();
+    }
+
+    @Test
+    void partialSalePaymentsMatchMemoryAndRetriesDoNotRepeatFinancialOrStockEffects() {
+        LocalDate saleDate = sales.findById(saleId).getCreatedAt().toLocalDate();
+        var initialSummary = cash.summarize(saleDate, saleDate);
+        int stockAfterSale = inventoryRepository.findByProductId(productId).orElseThrow().totalUnits();
+        int exitsAfterSale = count("SELECT COUNT(*) FROM stock_movement WHERE product_id = ? AND movement_type = 'EXIT'",
+                productId);
+
+        Sale retriedSale = sales.registerSale(List.of(new StockRequest(productId, SalePresentation.UNIT, 1)),
+                sellerId, customerId, new BigDecimal("20.00"), saleIdempotencyKey);
+        assertEquals(saleId, retriedSale.getId());
+        assertEquals(1, count("SELECT COUNT(*) FROM cash_movement WHERE source_type = 'SALE_INITIAL' AND source_reference = ?",
+                saleId));
+        assertEquals(stockAfterSale, inventoryRepository.findByProductId(productId).orElseThrow().totalUnits());
+        assertEquals(exitsAfterSale, count("SELECT COUNT(*) FROM stock_movement WHERE product_id = ? AND movement_type = 'EXIT'",
+                productId));
+
+        String paymentKey = "finance-parity-payment-" + UUID.randomUUID();
+        Sale firstPayment = sales.registerPayment(saleId, new BigDecimal("10.00"), paymentKey,
+                PaymentMethod.TRANSFERENCIA);
+        Sale replayedPayment = sales.registerPayment(saleId, new BigDecimal("10.00"), paymentKey,
+                PaymentMethod.TRANSFERENCIA);
+        assertEquals(firstPayment.getPayments().size(), replayedPayment.getPayments().size());
+        assertEquals(1, count("SELECT COUNT(*) FROM sale_payment WHERE sale_id = ? AND idempotency_key = ?",
+                saleId, paymentKey));
+        assertEquals(1, count("SELECT COUNT(*) FROM cash_movement WHERE source_type = 'SALE_INSTALLMENT' "
+                + "AND source_reference = ?", saleId + ":" + paymentKey));
+
+        var jdbcSale = sales.findById(saleId);
+        var jdbcDebt = generalDebt.findBalance(customerId);
+        var jdbcSummary = cash.summarize(saleDate, saleDate);
+        assertEquals(new BigDecimal("100.00"), jdbcSale.calculateTotal());
+        assertEquals(new BigDecimal("70.00"), jdbcSale.calculateBalance());
+        assertEquals(new BigDecimal("100.00"), jdbcDebt.aggregateBalance());
+        assertEquals(new BigDecimal("70.00"), jdbcDebt.outstandingSalesDebt());
+        assertEquals(new BigDecimal("30.00"), jdbcDebt.generalDebt());
+        assertEquals(new BigDecimal("100.00"), jdbcSummary.invoicedSales());
+        assertEquals(new BigDecimal("30.00"), jdbcSummary.saleReceipts());
+        assertEquals(initialSummary.invoicedSales(), jdbcSummary.invoicedSales());
+        assertEquals(initialSummary.saleReceipts().add(new BigDecimal("10.00")), jdbcSummary.saleReceipts());
+
+        ApplicationServices memory = ApplicationServices.create(ApplicationServices.MEMORY_MODE, java.util.Map.of());
+        String memoryCustomerId = "C-MEM-FINANCE";
+        String memoryProductId = "P-MEM-FINANCE";
+        memory.products().register(fixtureProduct(memoryProductId));
+        memory.customers().registerCustomer(memoryCustomerId, "Cliente ficticio memoria", "3000000801",
+                "Dirección ficticia memoria");
+        Seller memorySeller = memory.sellers().registerSeller("Vendedor ficticio memoria", "3000000802",
+                "Dirección ficticia memoria");
+        memory.inventory().addStock(memoryProductId, 0, 2, "Fixture de concordancia en memoria");
+        memory.generalDebt().registerDebt(memoryCustomerId, new BigDecimal("30.00"), "Ajuste",
+                "Deuda general ficticia", "memory-general-debt");
+        IdentityTestFixture identity = new IdentityTestFixture();
+        var administrator = identity.issue(UserRole.ADMINISTRATOR).session();
+        Sale memorySale = identity.authorization().execute(administrator, Permission.REGISTER_SALE, () ->
+                memory.sales().registerSale(List.of(new StockRequest(memoryProductId, SalePresentation.UNIT, 1)),
+                        memorySeller.getId(), memoryCustomerId, new BigDecimal("20.00"), "memory-finance-sale"));
+        identity.authorization().execute(administrator, Permission.REGISTER_PAYMENT, () ->
+                memory.sales().registerPayment(memorySale.getId(), new BigDecimal("10.00"),
+                        "memory-finance-payment", PaymentMethod.TRANSFERENCIA));
+
+        var memoryDebt = memory.generalDebt().findBalance(memoryCustomerId);
+        var memorySummary = memory.cash().summarize(saleDate, saleDate);
+        assertEquals(jdbcSale.calculateTotal(), memory.sales().findById(memorySale.getId()).calculateTotal());
+        assertEquals(jdbcSale.calculateBalance(), memory.sales().findById(memorySale.getId()).calculateBalance());
+        assertEquals(jdbcDebt.aggregateBalance(), memoryDebt.aggregateBalance());
+        assertEquals(jdbcDebt.outstandingSalesDebt(), memoryDebt.outstandingSalesDebt());
+        assertEquals(jdbcDebt.generalDebt(), memoryDebt.generalDebt());
+        assertEquals(jdbcSummary.invoicedSales(), memorySummary.invoicedSales());
+        assertEquals(jdbcSummary.saleReceipts(), memorySummary.saleReceipts());
+        assertEquals(jdbcSummary.cashIn(), memorySummary.cashIn());
+        assertEquals(stockAfterSale, memory.inventory().getStock(memoryProductId).totalUnits());
+    }
+
+    @Test
+    void creditSaleCreatesNoCashUntilPartialAbonosAreReceived() {
+        LocalDate today = LocalDate.now();
+        var before = cash.summarize(today, today);
+        String key = "finance-credit-sale-" + UUID.randomUUID();
+        Sale creditSale = sales.registerSale(List.of(new StockRequest(productId, SalePresentation.UNIT, 1)),
+                sellerId, customerId, BigDecimal.ZERO, key);
+
+        assertEquals(new BigDecimal("100.00"), creditSale.calculateTotal());
+        assertEquals(new BigDecimal("100.00"), creditSale.calculateBalance());
+        assertEquals(0, count("SELECT COUNT(*) FROM sale_payment WHERE sale_id = ?", creditSale.getId()));
+        assertEquals(0, count("SELECT COUNT(*) FROM cash_movement WHERE source_type IN ('SALE_INITIAL', 'SALE_INSTALLMENT') "
+                + "AND source_reference LIKE ?", creditSale.getId() + "%"));
+        assertEquals(before.saleReceipts(), cash.summarize(today, today).saleReceipts());
+
+        String firstKey = "finance-credit-first-" + UUID.randomUUID();
+        sales.registerPayment(creditSale.getId(), new BigDecimal("25.00"), firstKey, PaymentMethod.EFECTIVO);
+        sales.registerPayment(creditSale.getId(), new BigDecimal("25.00"), firstKey, PaymentMethod.EFECTIVO);
+        assertEquals(new BigDecimal("75.00"), sales.findById(creditSale.getId()).calculateBalance());
+        assertEquals(1, count("SELECT COUNT(*) FROM cash_movement WHERE source_type = 'SALE_INSTALLMENT' "
+                + "AND source_reference = ?", creditSale.getId() + ":" + firstKey));
+        assertEquals(before.saleReceipts().add(new BigDecimal("25.00")), cash.summarize(today, today).saleReceipts());
+
+        String finalKey = "finance-credit-final-" + UUID.randomUUID();
+        sales.registerPayment(creditSale.getId(), new BigDecimal("75.00"), finalKey, PaymentMethod.TRANSFERENCIA);
+        assertEquals(BigDecimal.ZERO.setScale(2), sales.findById(creditSale.getId()).calculateBalance());
+        assertEquals(before.saleReceipts().add(new BigDecimal("100.00")), cash.summarize(today, today).saleReceipts());
+        assertEquals(before.invoicedSales().add(new BigDecimal("100.00")), cash.summarize(today, today).invoicedSales());
+        assertEquals(new BigDecimal("80.00"), salesDebt.findOutstandingSalesDebt(customerId));
+    }
+
+    @Test
+    void insufficientStockLeavesNoPartialSaleInventoryDebtOrCashRows() {
+        int stockBefore = inventoryRepository.findByProductId(productId).orElseThrow().totalUnits();
+        int exitsBefore = count("SELECT COUNT(*) FROM stock_movement WHERE product_id = ? AND movement_type = 'EXIT'",
+                productId);
+        BigDecimal customerBalanceBefore = customers.findById(customerId).getBalance();
+        LocalDate today = LocalDate.now();
+        var cashBefore = cash.summarize(today, today);
+        String key = "finance-insufficient-stock-" + UUID.randomUUID();
+
+        assertThrows(InsufficientStockException.class, () -> sales.registerSale(
+                List.of(new StockRequest(productId, SalePresentation.UNIT, stockBefore + 1)), sellerId,
+                customerId, new BigDecimal("20.00"), key));
+
+        assertEquals(0, count("SELECT COUNT(*) FROM sale WHERE idempotency_key = ?", key));
+        assertEquals(stockBefore, inventoryRepository.findByProductId(productId).orElseThrow().totalUnits());
+        assertEquals(exitsBefore, count("SELECT COUNT(*) FROM stock_movement WHERE product_id = ? AND movement_type = 'EXIT'",
+                productId));
+        assertEquals(customerBalanceBefore, customers.findById(customerId).getBalance());
+        assertEquals(cashBefore.invoicedSales(), cash.summarize(today, today).invoicedSales());
+        assertEquals(cashBefore.saleReceipts(), cash.summarize(today, today).saleReceipts());
     }
 
     @AfterEach
@@ -299,6 +434,8 @@ class FinancialOperationsPostgresIntegrationTest {
                 new BigDecimal("15.00"), occurredAt, "Ingreso ficticio", incomeKey);
         cash.registerMovement(CashDirection.EXPENSE, CashCategory.ICE, new BigDecimal("10.00"),
                 occurredAt.plusSeconds(1), "Compra de hielo ficticia", manualKeyPrefix + "-expense");
+        cash.registerMovement(CashDirection.EXPENSE, CashCategory.WITHDRAWAL, new BigDecimal("5.00"),
+                occurredAt.plusSeconds(2), "Retiro de caja ficticio", manualKeyPrefix + "-withdrawal");
         assertEquals(income.id(), replay.id());
         assertThrows(IllegalArgumentException.class, () -> cash.registerMovement(CashDirection.INCOME,
                 CashCategory.OTHER_INCOME, new BigDecimal("16.00"), occurredAt,
@@ -309,9 +446,9 @@ class FinancialOperationsPostgresIntegrationTest {
         assertEquals(baseline.saleReceipts(), summary.saleReceipts());
         assertEquals(baseline.generalDebtReceipts(), summary.generalDebtReceipts());
         assertEquals(baseline.otherIncome().add(new BigDecimal("15.00")), summary.otherIncome());
-        assertEquals(baseline.expenses().add(new BigDecimal("10.00")), summary.expenses());
+        assertEquals(baseline.expenses().add(new BigDecimal("15.00")), summary.expenses());
         assertEquals(baseline.cashIn().add(new BigDecimal("15.00")), summary.cashIn());
-        assertEquals(baseline.netCash().add(new BigDecimal("5.00")), summary.netCash());
+        assertEquals(baseline.netCash(), summary.netCash());
         assertEquals(summary.saleReceipts().add(summary.generalDebtReceipts()).add(summary.otherIncome()),
                 summary.cashIn(), "El valor facturado no se suma al efectivo de caja.");
     }
