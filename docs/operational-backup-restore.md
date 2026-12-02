@@ -54,7 +54,7 @@ SHA-256 detecta daños accidentales cuando el manifiesto sigue protegido. El man
 
 ## Ensayar una restauración
 
-El laboratorio crea un clúster y una base nuevos en Docker con la imagen PostgreSQL fijada por digest. No publica puertos, usa `--network none`, no ejecuta `pg_restore --clean` ni `--create`, no modifica bases preexistentes y usa archivos temporales. Requiere que Docker esté disponible y que la imagen fijada ya esté descargada; el script no la obtiene automáticamente:
+El laboratorio crea un clúster y una base nuevos en Docker con la imagen PostgreSQL fijada por digest. No publica puertos, usa `--network none`, monta el paquete validado en solo lectura, copia únicamente el volcado a un `tmpfs`, no ejecuta `pg_restore --clean` ni `--create` y no modifica bases preexistentes. Requiere que Docker esté disponible y que la imagen fijada ya esté descargada; el script no la obtiene automáticamente:
 
 ```powershell
 docker pull postgres:18-bookworm@sha256:194e55feb2597b1465dbee81cc9fd8d204566cd2eb42c8d22fd6c931a38781b1

@@ -373,6 +373,7 @@ function Invoke-LaExclusivaRestoreLab {
         $runArgs = @('run', '--pull=never', '--detach', '--rm', '--name', $containerName, '--network', 'none',
             '--tmpfs', ('/var/lib/postgresql:rw,nosuid,nodev,size=' + $LabStorageGiB + 'g'),
             '--tmpfs', ('/tmp:rw,nosuid,nodev,size=' + $archiveTmpfsGiB + 'g'),
+            '--volume', ($backupRoot + ':/backup-input:ro'),
             '--env', 'POSTGRES_HOST_AUTH_METHOD=trust',
             '--env', 'POSTGRES_DB=postgres',
             $PostgresImage, 'postgres', '-c', 'listen_addresses=127.0.0.1', '-c', 'port=55432',
@@ -394,8 +395,7 @@ function Invoke-LaExclusivaRestoreLab {
         if ($exists.Trim() -ne '0') { throw 'La base de restauración ya existe; no se modifica ni se elimina.' }
         [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'createdb', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', $LabDatabaseName) -Operation 'Creación de base nueva de ensayo')
         $stage = 'copia e inspección del volcado'
-        $dumpPath = Join-Path $backupRoot 'database.dump'
-        [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('cp', $dumpPath, ($containerName + ':/tmp/backup.dump')) -Operation 'Copia del volcado al laboratorio temporal')
+        [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'cp', '--', '/backup-input/database.dump', '/tmp/backup.dump') -Operation 'Copia del volcado al tmpfs del laboratorio')
         $archiveList = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'pg_restore', '--list', '/tmp/backup.dump') -Operation 'Inspección del volcado dentro del laboratorio'
         if ($archiveList -notmatch 'pg_restore|TOC Entries|Dumped from database') { throw 'El volcado no tiene entradas restaurables.' }
         $restoreArgs = @('exec', $containerName, 'pg_restore', '--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '/tmp/backup.dump')

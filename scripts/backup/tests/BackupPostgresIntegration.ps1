@@ -158,8 +158,7 @@ COMMIT;
     $fixtureSql = $fixtureSql.Replace('__IMAGE_NAME__', $imageName)
     $fixturePath = Join-Path $runRoot 'fixture.sql'
     [System.IO.File]::WriteAllText($fixturePath, $fixtureSql, (New-Object System.Text.UTF8Encoding($false)))
-    [void](Invoke-DockerChecked -Arguments @('cp',$fixturePath,($containerName + ':/tmp/fixture.sql')) -Operation 'Copia de datos ficticios')
-    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/tmp/fixture.sql') -Operation 'Carga de datos ficticios')
+    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/shared/fixture.sql') -Operation 'Carga de datos ficticios')
 
     $failedStage = 'respaldo real con pg_dump -Fc dentro del contenedor fuente'
     $script:IntegrationFixtureConfirmed = $false

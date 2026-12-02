@@ -334,6 +334,11 @@ try {
         $runCall = @($script:State.DockerCalls | Where-Object { $_[0] -eq 'run' })[0]
         Assert-True ($runCall -contains '--network' -and $runCall -contains 'none') 'La red del clúster es none'
         Assert-True ($runCall -notcontains '-p' -and $runCall -notcontains '--publish') 'No publica puertos'
+        $backupMounts = @($runCall | Where-Object { $_ -is [string] -and $_.EndsWith(':/backup-input:ro', [System.StringComparison]::Ordinal) })
+        Assert-Equal $backupMounts.Count 1 'El paquete verificado se monta una sola vez y en solo lectura'
+        Assert-True ($backupMounts[0].StartsWith([System.IO.Path]::GetFullPath($bundle.BackupPath), [System.StringComparison]::OrdinalIgnoreCase)) 'El laboratorio solo monta el paquete seleccionado'
+        $archiveCopyCall = @($script:State.DockerCalls | Where-Object { $_[0] -eq 'exec' -and $_[2] -eq 'cp' })[0]
+        Assert-True ($archiveCopyCall -contains '--' -and $archiveCopyCall -contains '/backup-input/database.dump' -and $archiveCopyCall -contains '/tmp/backup.dump') 'Solo el archivo PostgreSQL se copia al tmpfs temporal'
         $databaseClientCalls = @($script:State.DockerCalls | Where-Object {
             $_[0] -eq 'exec' -and ($_[2] -in @('psql','createdb') -or ($_[2] -eq 'pg_restore' -and $_ -contains '--single-transaction'))
         })
