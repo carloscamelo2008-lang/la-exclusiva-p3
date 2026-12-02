@@ -146,16 +146,22 @@ class IdentityValidationPlanTest {
     }
 
     @Test
-    void saleActorLabRequiresTheSameRepositoryPullRequestAndVerifiedHead() throws Exception {
+    void saleActorLabRequiresPullRequest45AndVerifiedHead() throws Exception {
         String workflow = Files.readString(Path.of(".github/workflows/identity-postgres.yml"));
         String lab = asset("actions-lab.py");
         String runner = asset("run-java.sh");
         assertTrue(workflow.contains("github.event.pull_request.head.ref == 'feature/sale-actor-persistence'"));
-        assertTrue(workflow.contains("github.event.pull_request.base.repo.full_name == github.repository) && 'sale-actor'"));
-        assertTrue(lab.contains("\"feature/sale-actor-persistence\": \"sale-actor\""));
+        assertTrue(workflow.contains("github.event.pull_request.base.repo.full_name == github.repository) && 'pr45-sale-actor'"));
+        assertTrue(lab.contains("\"feature/sale-actor-persistence\": \"pr45-sale-actor\""));
         assertTrue(lab.contains("checked_out != source_head"));
+        assertTrue(workflow.contains("github.event.pull_request.number == 45 && github.ref == 'refs/pull/45/merge'"));
+        assertTrue(lab.contains("payload.get(\"number\") != 45 or pr.get(\"number\") != 45"));
+        assertTrue(lab.contains("LAB_PR_NUMBER=\"45\""));
         assertTrue(lab.contains("concurrentSalesPersistDistinctActorsAndRetriesKeepHistoricalIdentity"));
-        assertTrue(runner.contains("feature/sale-actor-persistence:sale-actor"));
+        assertTrue(runner.contains("IdentityApplicationPostgresIntegrationTest"));
+        assertTrue(runner.contains("PostgresStartupVerifierIntegrationTest"));
+        assertTrue(runner.contains("-Dlaexclusiva.test.postgres.commercialDeployment=true"));
+        assertTrue(runner.contains("feature/sale-actor-persistence:pr45-sale-actor"));
         assertTrue(runner.contains("JdbcSalesWorkflowPostgresIntegrationTest"));
     }
 

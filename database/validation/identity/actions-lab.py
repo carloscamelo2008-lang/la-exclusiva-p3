@@ -11,6 +11,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -25,12 +26,13 @@ AUTHORIZED_BRANCHES = {
     "feature/jesus-db-deployment": "pr30-deployment",
     "feature/commercial-transformation": "pr31-commercial",
     "feature/commercial-reports": "pr33-reports",
-    "feature/sale-actor-persistence": "sale-actor",
+    "feature/sale-actor-persistence": "pr45-sale-actor",
     "feature/ui-individual-debts": "pr36-portfolio",
     "feature/jesus-general-obligations": "pr37-obligations",
     "feature/jesus-commercial-startup": "pr39-startup",
     "feature/jesus-consistent-account-statement": "pr40-account-statement",
     "feature/jesus-account-statement-line-items": "pr41-line-items",
+    "feature/financial-acceptance-baseline": "financial-acceptance",
 }
 STATEMENT_PRS = {"pr40-account-statement": 40, "pr41-line-items": 41}
 event = ENV.get("GITHUB_EVENT_NAME")
@@ -58,25 +60,32 @@ if event == "pull_request":
                 or payload["pull_request"]["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]))
             or (expected_authorization == "pr39-startup" and (payload["number"] != 39
                 or payload["pull_request"]["base"]["ref"] != "develop"
-                or payload["pull_request"]["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]))):
+                or payload["pull_request"]["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]))
+            or (expected_authorization == "financial-acceptance" and (
+                payload["pull_request"]["state"] != "open"
+                or payload["pull_request"]["base"]["ref"] != "develop"
+                or payload["pull_request"]["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]
+                or payload["pull_request"]["head"]["repo"]["fork"] is not False))):
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
-if expected_authorization == "sale-actor":
+if expected_authorization == "pr45-sale-actor":
     if event != "pull_request":
         raise SystemExit("H1 requiere un pull request de la rama autorizada.")
     pr = payload["pull_request"]
     source_head = ENV.get("LAB_SOURCE_HEAD", "")
-    if (pr.get("state") != "open" or pr["base"]["ref"] != "develop"
+    if (payload.get("number") != 45 or pr.get("number") != 45
+            or pr.get("state") != "open" or pr["base"]["ref"] != "develop"
             or pr["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]
             or head["repo"].get("fork") is not False
             or not re.fullmatch(r"[0-9a-f]{40}", source_head)
-            or ENV.get("GITHUB_REF") != f"refs/pull/{payload['number']}/merge"
+            or ENV.get("GITHUB_REF") != "refs/pull/45/merge"
             or any(ENV.get(key) for key in ("LAEXCLUSIVA_DB_URL", "LAEXCLUSIVA_TEST_DB_URL",
                                             "LAEXCLUSIVA_DB_USER", "LAEXCLUSIVA_DB_PASSWORD"))):
         raise SystemExit("H1 requiere el PR abierto del repositorio y credenciales del laboratorio.")
     checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if checked_out != source_head:
         raise SystemExit("El checkout no coincide con el HEAD del PR de H1.")
-    ENV.update(LAB_VERIFIED_HEAD=checked_out, LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
+    ENV.update(LAB_PR_NUMBER="45", LAB_VERIFIED_HEAD=checked_out,
+               LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
 if expected_authorization == "pr36-portfolio":
@@ -127,6 +136,25 @@ if expected_authorization == "pr39-startup" or expected_authorization in STATEME
     if context != "default" or endpoint != "unix:///var/run/docker.sock":
         raise SystemExit("El laboratorio requiere el Docker local del runner.")
     ENV.update(LAB_PR_NUMBER=pr_number, LAB_VERIFIED_HEAD=checked_out,
+               LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
+if expected_authorization == "financial-acceptance":
+    source_head = ENV.get("LAB_SOURCE_HEAD", "")
+    if (event != "pull_request" or ENV.get("LAB_SCENARIO") != "financial"
+            or not re.fullmatch(r"[0-9a-f]{40}", source_head)
+            or any(ENV.get(key) for key in ("LAEXCLUSIVA_DB_URL", "LAEXCLUSIVA_TEST_DB_URL",
+                                           "LAEXCLUSIVA_DB_USER", "LAEXCLUSIVA_DB_PASSWORD",
+                                           "LAEXCLUSIVA_LAB_SECRET_FILE", "PGHOST", "PGPORT", "PGDATABASE",
+                                           "PGUSER", "PGPASSWORD", "PGSERVICE", "PGSERVICEFILE", "PGPASSFILE"))):
+        raise SystemExit("El laboratorio financiero requiere exclusivamente el PR y PostgreSQL efímero.")
+    checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if checked_out != source_head:
+        raise SystemExit("El checkout no coincide con el HEAD autorizado del PR financiero.")
+    context = subprocess.check_output(["docker", "context", "show"], cwd=ROOT, text=True).strip()
+    endpoint = json.loads(subprocess.check_output(
+        ["docker", "context", "inspect", "default"], cwd=ROOT, text=True))[0]["Endpoints"]["docker"]["Host"]
+    if context != "default" or endpoint != "unix:///var/run/docker.sock":
+        raise SystemExit("El laboratorio financiero requiere el Docker local del runner.")
+    ENV.update(LAB_PR_NUMBER=str(payload["number"]), LAB_VERIFIED_HEAD=checked_out,
                LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
 BASE = Path(ENV["LAB_ROOT"]).resolve()
 if not BASE.is_relative_to(Path(ENV["RUNNER_TEMP"]).resolve()):
@@ -182,6 +210,20 @@ def cleanup():
         assert info["Internal"] and info["Labels"].get("com.docker.compose.project") == PROJECT
         run(["docker", "network", "rm", network])
     assert not run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + PROJECT]).stdout.strip()
+    volumes = run(["docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + PROJECT]).stdout.split()
+    expected_volume = PROJECT + "_postgres-data"
+    if expected_authorization == "financial-acceptance":
+        assert all(volume == expected_volume for volume in volumes), volumes
+        for volume in volumes:
+            info = json.loads(run(["docker", "volume", "inspect", volume]).stdout)[0]
+            labels = info["Labels"] or {}
+            assert info["Name"] == expected_volume and info["Driver"] == "local"
+            assert labels.get("com.docker.compose.project") == PROJECT
+            assert labels.get("com.laexclusiva.purpose") == "financial-disposable-validation"
+            run(["docker", "volume", "rm", volume])
+        assert not run(["docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + PROJECT]).stdout.strip()
+    else:
+        assert not volumes, volumes
     verified = None
 
 
@@ -190,7 +232,20 @@ def inspect_container(container, java=False):
     host = info["HostConfig"]
     assert not host.get("PortBindings") and not any((info["NetworkSettings"].get("Ports") or {}).values())
     assert host["NetworkMode"] != "host" and not host["Privileged"]
-    assert all(mount["Type"] != "volume" for mount in info["Mounts"])
+    volumes = [mount for mount in info["Mounts"] if mount["Type"] == "volume"]
+    if java or expected_authorization != "financial-acceptance":
+        assert not volumes
+    else:
+        assert len(volumes) == 1
+        data_volume = volumes[0]
+        expected_volume = PROJECT + "_postgres-data"
+        assert data_volume["Name"] == expected_volume
+        assert data_volume["Destination"] == "/var/lib/postgresql/data" and data_volume["RW"]
+        volume_info = json.loads(run(["docker", "volume", "inspect", expected_volume]).stdout)[0]
+        labels = volume_info["Labels"] or {}
+        assert volume_info["Driver"] == "local"
+        assert labels.get("com.docker.compose.project") == PROJECT
+        assert labels.get("com.laexclusiva.purpose") == "financial-disposable-validation"
     assert all(not mount["RW"] or (java and mount["Destination"] == "/evidence")
                for mount in info["Mounts"] if mount["Type"] == "bind")
     assert "/workspace" in host["Tmpfs"] if java else "/var/lib/postgresql" in host["Tmpfs"]
@@ -210,7 +265,15 @@ def start(cycle):
     global verified
     config = json.loads(compose("config", "--format", "json").stdout)
     pg = config["services"]["postgres"]
-    assert not pg.get("ports") and all(v["type"] == "bind" and v["read_only"] for v in pg["volumes"])
+    assert not pg.get("ports")
+    for volume in pg["volumes"]:
+        if volume["type"] == "bind":
+            assert volume["read_only"]
+        else:
+            assert (expected_authorization == "financial-acceptance"
+                    and volume["type"] == "volume" and volume["source"] == "postgres-data"
+                    and volume["target"] == "/var/lib/postgresql/data"
+                    and volume.get("volume", {}).get("nocopy") is True), volume
     assert config["networks"]["isolated"]["internal"]
     assert not compose("ps", "-aq").stdout.strip(), "No reutilizar un laboratorio existente"
     compose("up", "-d", "--wait", "postgres", timeout=120)
@@ -233,7 +296,7 @@ def psql(files=(), query=None, check=True):
 
 
 def java_tests(cycle):
-    scenario = cycle if cycle in ("application", "incomplete", "commercial") else "identity"
+    scenario = cycle if cycle in ("application", "financial", "incomplete", "commercial") else "identity"
     ENV["LAB_SCENARIO"] = scenario
     ENV["LAB_SOURCE_BRANCH"] = branch
     runner = (LAB / "run-java.sh").read_text(encoding="utf-8")
@@ -269,12 +332,15 @@ def java_tests(cycle):
         if expected_authorization == "pr41-line-items":
             assert any(case.get("name") == "accountStatementDoesNotReplacePersistedLineValuesWithCatalogEdits"
                        for case in cases), "Falta la prueba de líneas históricas del estado de cuenta."
-    if expected_authorization == "sale-actor":
+    if expected_authorization == "pr45-sale-actor" and scenario == "application":
+        assert "IdentityApplicationPostgresIntegrationTest" in executed
         actor_report = next(file for file in suites if file.name.endswith(".JdbcSalesWorkflowPostgresIntegrationTest.xml"))
         cases = ET.parse(actor_report).getroot().findall("testcase")
         assert any(case.get("name") == "concurrentSalesPersistDistinctActorsAndRetriesKeepHistoricalIdentity"
                    for case in cases), "Falta la prueba PostgreSQL del actor de venta."
     if scenario == "commercial":
+        if expected_authorization == "pr45-sale-actor":
+            assert "PostgresStartupVerifierIntegrationTest" in executed
         assert totals["tests"] == 4, "Deben ejecutarse la verificación comercial y el alta inicial."
     assert code == 0 and "BUILD SUCCESS" in output.stdout
     (EVIDENCE / "surefire-reports").rename(EVIDENCE / (cycle + "-surefire"))
@@ -325,6 +391,57 @@ def run_application():
     java_tests("application")
     cleanup()
 
+
+def restart_financial_persistence():
+    marker = f"financial-restart-{ENV['GITHUB_RUN_ID']}-{ENV['GITHUB_RUN_ATTEMPT']}-{secrets.token_hex(6)}"
+    assert len(marker) <= 64
+
+    def scalar(query, check=True):
+        result = psql(query=query, check=check)
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        return result, lines[-1] if lines else ""
+
+    _, initial = scalar(f"SELECT count(*) FROM public.cash_movement WHERE idempotency_key = '{marker}'")
+    assert initial == "0", initial
+    save("financial-restart-insert.log", psql(query=f"""
+        INSERT INTO public.cash_movement
+            (direction, category, amount, occurred_at, description, idempotency_key,
+             request_fingerprint, source_type, source_reference)
+        VALUES ('INCOME', 'OTHER_INCOME', 7.00, CURRENT_TIMESTAMP,
+                'Fixture ficticio de persistencia tras reinicio', '{marker}', repeat('a', 64),
+                'MANUAL', '{marker}')
+    """).stdout)
+    _, before = scalar(f"SELECT count(*) || '|' || sum(amount)::numeric(19,2)::text "
+                       f"FROM public.cash_movement WHERE idempotency_key = '{marker}'")
+    assert before == "1|7.00", before
+    container = verified
+    inspect_container(container)
+    compose("restart", "--timeout", "20", "postgres", timeout=120)
+    assert compose("ps", "-q", "postgres").stdout.strip() == container
+    after = None
+    for _ in range(30):
+        result, after = scalar(f"SELECT count(*) || '|' || sum(amount)::numeric(19,2)::text "
+                               f"FROM public.cash_movement WHERE idempotency_key = '{marker}'", check=False)
+        if result.returncode == 0:
+            break
+        after = None
+        time.sleep(1)
+    assert after == "1|7.00", f"El movimiento sintético no sobrevivió al reinicio PostgreSQL: {after!r}"
+    save("financial-restart-after.log", result.stdout)
+    report["postgres_restart_persistence"] = "one synthetic cash movement survived a PostgreSQL container restart"
+    report["postgres_restart_fixture_cleanup"] = "synthetic row is confined to the verified disposable volume removed by lab teardown"
+
+
+def run_financial_acceptance():
+    ENV["LAB_POSTGRES_VOLUME"] = PROJECT + "_postgres-data"
+    COMPOSE.extend(["-f", str(LAB / "compose.financial.yaml")])
+    start("financial")
+    save("financial-schema.log", psql(["database/validation/identity/application.psql"]).stdout)
+    save("financial-catalog.log", psql(["database/validation/identity/inspect.psql"]).stdout)
+    java_tests("financial")
+    restart_financial_persistence()
+    cleanup()
+
 def main():
     global secret
     if "--cleanup" in sys.argv:
@@ -366,7 +483,19 @@ def main():
     report["application_migration_order"] = list(applied)
     for name in migration_names:
         report["migrations"][name] = hashlib.sha256((ROOT / "database/migrations" / name).read_bytes()).hexdigest()
-    if expected_authorization in STATEMENT_PRS or expected_authorization == "sale-actor":
+    if expected_authorization == "financial-acceptance":
+        run_financial_acceptance()
+        report["completed"] = True
+        return
+    if expected_authorization == "pr45-sale-actor":
+        run_application()
+        start("commercial")
+        save("commercial-schema.log", psql(["database/deployment/install.psql"]).stdout)
+        java_tests("commercial")
+        cleanup()
+        report["completed"] = True
+        return
+    if expected_authorization in STATEMENT_PRS:
         run_application()
         report["completed"] = True
         return
@@ -432,9 +561,15 @@ finally:
         if "--cleanup" not in sys.argv:
             save("summary.json", json.dumps(report, indent=2))
             if report["completed"] and report.get("destroyed"):
-                application = next(c for c in report["cycles"] if c["scenario"] == "application")
-                print(f"Aplicacion: {application['suites']} suites y {application['java']['tests']} pruebas PostgreSQL.", flush=True)
-                if expected_authorization in STATEMENT_PRS:
-                    print("Laboratorio completado y destruido.", flush=True)
+                if expected_authorization == "financial-acceptance":
+                    financial = next(c for c in report["cycles"] if c["scenario"] == "financial")
+                    print(f"Finanzas: {financial['suites']} suites y {financial['java']['tests']} pruebas PostgreSQL.", flush=True)
+                    print(report["postgres_restart_persistence"], flush=True)
+                    print("Laboratorio financiero completado y destruido.", flush=True)
                 else:
+                    application = next(c for c in report["cycles"] if c["scenario"] == "application")
+                    print(f"Aplicacion: {application['suites']} suites y {application['java']['tests']} pruebas PostgreSQL.", flush=True)
+                if expected_authorization in STATEMENT_PRS or expected_authorization == "pr45-sale-actor":
+                    print("Laboratorio completado y destruido.", flush=True)
+                elif expected_authorization != "financial-acceptance":
                     print("Laboratorio completado y destruido; recuperación aprobada.", flush=True)
