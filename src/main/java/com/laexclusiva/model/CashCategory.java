@@ -8,6 +8,8 @@ public enum CashCategory {
     SALE_INSTALLMENT("Abono a venta", CashDirection.INCOME, false),
     /** Pago aplicado a deuda general del cliente. */
     GENERAL_DEBT_PAYMENT("Pago de deuda general", CashDirection.INCOME, false),
+    /** Pago aplicado a una obligación explícita con un proveedor. */
+    SUPPLIER_PAYMENT("Pago a proveedor", CashDirection.EXPENSE, false),
     /** Ingreso manual no generado por ventas ni cartera. */
     OTHER_INCOME("Otro ingreso", CashDirection.INCOME, true),
     /** Egreso manual de servicios públicos u operativos. */

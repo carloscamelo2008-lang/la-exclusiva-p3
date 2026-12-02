@@ -4,10 +4,16 @@ import com.laexclusiva.model.BeerProduct;
 import com.laexclusiva.model.ContainerType;
 import com.laexclusiva.model.GoodsReceipt;
 import com.laexclusiva.model.MovementType;
+import com.laexclusiva.model.CashCategory;
+import com.laexclusiva.model.CashDirection;
+import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.model.PurchaseOrderStatus;
 import com.laexclusiva.model.SalePresentation;
 import com.laexclusiva.model.UserRole;
 import com.laexclusiva.model.UserSession;
+import com.laexclusiva.model.SupplierObligation;
+import com.laexclusiva.model.SupplierObligationPayment;
+import com.laexclusiva.repository.CashMovementRepository;
 import com.laexclusiva.repository.PurchaseOrderRepository.OrderWithLines;
 import com.laexclusiva.repository.jdbc.SellerRepositoryJdbc;
 import com.laexclusiva.security.PasswordHasher;
@@ -17,6 +23,10 @@ import com.laexclusiva.service.GoodsReceiptService.IdempotencyConflictException;
 import com.laexclusiva.service.GoodsReceiptService.ReceiptLineRequest;
 import com.laexclusiva.service.PurchaseOrderService.OrderLineRequest;
 import com.laexclusiva.service.PurchasesModuleFactory;
+import com.laexclusiva.service.SupplierObligationService;
+import com.laexclusiva.repository.jdbc.CashMovementRepositoryJdbc;
+import com.laexclusiva.repository.jdbc.SupplierObligationRepositoryJdbc;
+import com.laexclusiva.service.CashWorkflowJdbc;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -25,6 +35,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.time.Clock;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -50,7 +61,10 @@ class PurchaseWorkflowPostgresIntegrationTest {
     private IdentityServices identity;
     private UserSession admin;
     private Long userId;
+    private Long workerId;
     private PurchasesModuleFactory.Services module;
+    private SupplierObligationService supplierObligations;
+    private CashMovementRepositoryJdbc cashRepository;
     private Long supplierId;
 
     @BeforeEach
@@ -71,10 +85,13 @@ class PurchaseWorkflowPostgresIntegrationTest {
                      AND to_regclass('purchase_order_line') IS NOT NULL
                      AND to_regclass('goods_receipt') IS NOT NULL
                      AND to_regclass('goods_receipt_line') IS NOT NULL
+                      AND to_regclass('supplier_obligation') IS NOT NULL
+                      AND to_regclass('supplier_obligation_payment') IS NOT NULL
+                      AND EXISTS (SELECT FROM schema_migration WHERE version='V118')
                      THEN 1 ELSE 0 END
                 """);
         assumeTrue(schemaReady == 1,
-                "Omitida: V004, V104 y V106 deben estar instaladas en la_exclusiva_test.");
+                "Omitida: V004, V104, V106 y V118 deben estar instaladas en la_exclusiva_test.");
         identity = IdentityServices.postgres(provider, new SellerService(new SellerRepositoryJdbc(provider)));
         var account = new com.laexclusiva.model.UserAccount(null, prefix, PasswordHasher.hash(testPassword),
                 UserRole.ADMINISTRATOR, null);
@@ -83,13 +100,21 @@ class PurchaseWorkflowPostgresIntegrationTest {
         admin = identity.authentication().createSession(prefix, testPassword).orElseThrow();
         module = PurchasesModuleFactory.postgres(provider, identity.authorization(), identity.users());
         supplierId = module.suppliers().create(admin, prefix, null, null).id();
+        cashRepository = new CashMovementRepositoryJdbc(provider, transactions);
+        supplierObligations = new SupplierObligationService(new SupplierObligationRepositoryJdbc(provider, transactions),
+                cashRepository, module.suppliers(), module.orders(), identity.users(), identity.authorization(),
+                transactions, Clock.systemUTC());
     }
 
     @AfterEach
     void deleteOnlyFixtureRows() {
-        if (supplierId == null && productIds.isEmpty() && userId == null) return;
+        if (supplierId == null && productIds.isEmpty() && userId == null && workerId == null) return;
         transactions.inTransaction(() -> provider.withConnection(connection -> {
             if (supplierId != null) {
+                delete(connection, "DELETE FROM supplier_obligation_payment WHERE idempotency_key LIKE ?", prefix + "%");
+                delete(connection, "DELETE FROM cash_movement WHERE idempotency_key LIKE ?",
+                        "SUPPLIER_OBLIGATION_PAYMENT:" + prefix + "%");
+                delete(connection, "DELETE FROM supplier_obligation WHERE idempotency_key LIKE ?", prefix + "%");
                 delete(connection, """
                         DELETE FROM goods_receipt_line WHERE goods_receipt_id IN (
                             SELECT r.id FROM goods_receipt r
@@ -113,6 +138,7 @@ class PurchaseWorkflowPostgresIntegrationTest {
                 delete(connection, "DELETE FROM beer_product WHERE id = ?", id);
             }
             if (userId != null) delete(connection, "DELETE FROM user_account WHERE id = ?", userId);
+            if (workerId != null) delete(connection, "DELETE FROM user_account WHERE id = ?", workerId);
             return null;
         }));
     }
@@ -165,6 +191,92 @@ class PurchaseWorkflowPostgresIntegrationTest {
         assertNotEquals(first.lines().get(0).stockMovementId(), second.lines().get(0).stockMovementId());
         assertEquals(2, movementCount(id));
         assertEquals(List.of(first, second), module.receipts().findByPurchaseOrderId(admin, order.order().id()));
+    }
+
+    @Test
+    void supplierObligationAndPaymentsAreExplicitAtomicIdempotentAndRoleProtected() {
+        String product = product(38);
+        OrderWithLines order = create(new OrderLineRequest(product, 2, 0));
+        receive(order, "recibida-sin-deuda", 1);
+        assertEquals(0, supplierObligations.findAll(admin).size(),
+                "Recibir mercancía no debe crear una obligación monetaria.");
+
+        String obligationKey = prefix + "-obligation";
+        SupplierObligation obligation = supplierObligations.create(admin, supplierId, order.order().id(),
+                "Factura confirmada", new BigDecimal("100.00"), obligationKey);
+        assertEquals(new BigDecimal("100.00"), obligation.pendingAmount());
+        assertEquals(SupplierObligation.Status.PENDING, obligation.status());
+        assertEquals(userId, obligation.createdByUserId());
+        assertEquals(obligation, supplierObligations.create(admin, supplierId, order.order().id(),
+                "Factura confirmada", new BigDecimal("100.00"), obligationKey));
+        assertThrows(IllegalArgumentException.class, () -> supplierObligations.create(admin, supplierId,
+                order.order().id(), "Otra factura", new BigDecimal("100.00"), obligationKey));
+
+        String rollbackKey = prefix + "-rollback-payment";
+        CashMovementRepository failAfterCashInsert = new CashMovementRepository() {
+            @Override public java.util.Optional<RequestRecord> findByIdempotencyKey(String key) {
+                return cashRepository.findByIdempotencyKey(key);
+            }
+            @Override public SaveResult saveOnce(com.laexclusiva.model.CashMovement movement, String fingerprint) {
+                cashRepository.saveOnce(movement, fingerprint);
+                throw new IllegalStateException("Fallo inyectado después de insertar Caja.");
+            }
+            @Override public List<com.laexclusiva.model.CashMovement> find(java.time.LocalDate from,
+                    java.time.LocalDate through, String category) {
+                return cashRepository.find(from, through, category);
+            }
+            @Override public BigDecimal findInvoicedSales(java.time.LocalDate from, java.time.LocalDate through) {
+                return cashRepository.findInvoicedSales(from, through);
+            }
+        };
+        SupplierObligationService interrupted = new SupplierObligationService(
+                new SupplierObligationRepositoryJdbc(provider, transactions), failAfterCashInsert,
+                module.suppliers(), module.orders(), identity.users(), identity.authorization(),
+                transactions, Clock.systemUTC());
+        assertThrows(IllegalStateException.class, () -> interrupted.pay(admin, obligation.id(),
+                new BigDecimal("30.00"), PaymentMethod.EFECTIVO, rollbackKey));
+        String cashKey = "SUPPLIER_OBLIGATION_PAYMENT:" + rollbackKey;
+        assertTrue(cashRepository.findByIdempotencyKey(cashKey).isEmpty(),
+                "El egreso de Caja debe revertirse si falla el registro del abono.");
+        assertTrue(supplierObligations.findPayments(admin, obligation.id()).isEmpty());
+        assertEquals(new BigDecimal("100.00"), supplierObligations.findAll(admin).get(0).pendingAmount());
+
+        SupplierObligationPayment partial = supplierObligations.pay(admin, obligation.id(),
+                new BigDecimal("30.00"), PaymentMethod.EFECTIVO, rollbackKey);
+        assertEquals(userId, partial.paidByUserId());
+        assertEquals(partial, supplierObligations.pay(admin, obligation.id(),
+                new BigDecimal("30.00"), PaymentMethod.EFECTIVO, rollbackKey));
+        assertThrows(IllegalArgumentException.class, () -> supplierObligations.pay(admin, obligation.id(),
+                new BigDecimal("31.00"), PaymentMethod.EFECTIVO, rollbackKey));
+        var cashMovement = cashRepository.findByIdempotencyKey(cashKey).orElseThrow().movement();
+        assertEquals(CashDirection.EXPENSE, cashMovement.direction());
+        assertEquals(CashCategory.SUPPLIER_PAYMENT, cashMovement.category());
+        assertEquals(new BigDecimal("30.00"), cashMovement.amount());
+        assertEquals(PaymentMethod.EFECTIVO, cashMovement.paymentMethod());
+        assertEquals(1, number(provider, "SELECT count(*) FROM supplier_obligation_payment WHERE idempotency_key = ?",
+                rollbackKey));
+        assertEquals(70, supplierObligations.findAll(admin).get(0).pendingAmount().intValueExact());
+
+        supplierObligations.pay(admin, obligation.id(), new BigDecimal("70.00"), PaymentMethod.TRANSFERENCIA,
+                prefix + "-final-payment");
+        SupplierObligation paid = supplierObligations.findAll(admin).get(0);
+        assertEquals(BigDecimal.ZERO.setScale(2), paid.pendingAmount());
+        assertEquals(SupplierObligation.Status.PAID, paid.status());
+        assertEquals(2, supplierObligations.findPayments(admin, obligation.id()).size());
+        assertThrows(IllegalArgumentException.class, () -> supplierObligations.pay(admin, obligation.id(),
+                new BigDecimal("0.01"), PaymentMethod.EFECTIVO, prefix + "-excess"));
+
+        String workerName = prefix + "-worker";
+        String workerPassword = "Worker-Payables-" + UUID.randomUUID() + "-R8!";
+        var workerAccount = new com.laexclusiva.model.UserAccount(null, workerName,
+                PasswordHasher.hash(workerPassword), UserRole.WORKER, null);
+        identity.users().save(workerAccount);
+        workerId = workerAccount.getId();
+        UserSession worker = identity.authentication().createSession(workerName, workerPassword).orElseThrow();
+        assertThrows(SecurityException.class, () -> supplierObligations.findAll(worker));
+        assertThrows(SecurityException.class, () -> supplierObligations.pay(worker, obligation.id(),
+                new BigDecimal("1.00"), PaymentMethod.EFECTIVO, prefix + "-worker-pay"));
+        identity.authentication().revoke(worker);
     }
 
     @Test

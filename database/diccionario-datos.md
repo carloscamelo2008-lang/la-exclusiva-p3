@@ -74,6 +74,7 @@ La deuda general se obtiene como `balance - SUM(saldos pendientes no negativos d
 | `created_at` | `TIMESTAMP WITHOUT TIME ZONE` | NOT NULL |
 | `seller_id` | `VARCHAR(32)` | NOT NULL, FK a `seller` |
 | `customer_id` | `VARCHAR(64)` | NULL, FK a `customer`; requerido por regla de servicio si hay saldo pendiente |
+| `registered_by_user_id` | `BIGINT` | NULL, FK a `user_account`; V117, actor autenticado de la venta. Las ventas históricas permanecen NULL. No sustituye `seller_id`. |
 
 ### `sale_line`
 
@@ -126,7 +127,48 @@ Todas las claves foráneas se definen explícitamente con `ON DELETE RESTRICT`, 
 
 No repetir índices derivados de PK/UNIQUE ni crear un índice simple cuando el mismo prefijo está cubierto por uno compuesto.
 
+## Proveedores, pedidos y obligaciones explícitas (esquema implementado)
+
+V118 separa la mercancía comprada/recibida de la obligación financiera confirmada. Crear un pedido o registrar una recepción no inserta obligaciones ni egresos. Una persona administradora registra manualmente un concepto y el monto original confirmado por el negocio. El pedido asociado es opcional y, si se informa, debe pertenecer al mismo proveedor.
+
+### `supplier_obligation`
+
+| Columna | Tipo | Restricción / significado |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | PK técnica |
+| `supplier_id` | `BIGINT` | NOT NULL, FK a `supplier`, `ON DELETE RESTRICT` |
+| `purchase_order_id` | `BIGINT` | NULL, FK a `purchase_order`, `ON DELETE RESTRICT` |
+| `concept` | `VARCHAR(240)` | NOT NULL, no vacío; concepto o referencia del soporte |
+| `original_amount` | `NUMERIC(19,2)` | NOT NULL, `> 0`; monto confirmado explícitamente |
+| `paid_amount` | `NUMERIC(19,2)` | NOT NULL, inicia en cero y no supera el monto original |
+| `created_by_user_id` | `BIGINT` | NOT NULL, FK a `user_account`; actor autenticado |
+| `created_by_username` | `VARCHAR(80)` | NOT NULL; nombre histórico del actor |
+| `created_at` | `TIMESTAMP(6) WITHOUT TIME ZONE` | NOT NULL |
+| `idempotency_key` | `VARCHAR(64)` | NOT NULL, UNIQUE |
+| `request_fingerprint` | `CHAR(64)` | NOT NULL, huella SHA-256 de la solicitud |
+
+El saldo pendiente se deriva de `original_amount - paid_amount`; el estado pagado se deriva de saldo cero. No hay vencimiento, interés, impuestos, costo unitario ni obligación automática desde el pedido o la recepción.
+
+### `supplier_obligation_payment`
+
+| Columna | Tipo | Restricción / significado |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | PK técnica |
+| `obligation_id` | `BIGINT` | NOT NULL, FK a `supplier_obligation`, `ON DELETE RESTRICT` |
+| `amount` | `NUMERIC(19,2)` | NOT NULL, `> 0`; no puede superar el saldo pendiente |
+| `payment_method` | `VARCHAR(24)` | NOT NULL; método registrado en Caja |
+| `paid_by_user_id` | `BIGINT` | NOT NULL, FK a `user_account`; actor autenticado |
+| `paid_by_username` | `VARCHAR(80)` | NOT NULL; nombre histórico del actor |
+| `paid_at` | `TIMESTAMP(6) WITHOUT TIME ZONE` | NOT NULL |
+| `idempotency_key` | `VARCHAR(64)` | NOT NULL, UNIQUE |
+| `request_fingerprint` | `CHAR(64)` | NOT NULL, huella SHA-256 de la solicitud |
+| `cash_movement_id` | `BIGINT` | NOT NULL, UNIQUE, FK a `cash_movement`; egreso conciliado |
+
+El abono, el egreso `SUPPLIER_OBLIGATION_PAYMENT` / `SUPPLIER_PAYMENT` y el incremento de `paid_amount` se confirman en una transacción PostgreSQL. La repetición de la misma clave y carga devuelve el pago original; usarla con otros datos se rechaza. Los permisos de trabajo permiten consulta/registro de obligaciones y pagos solo a administradores.
+
 ## Tablas previstas para módulos futuros
+
+La lista siguiente se conserva como conceptos no implementados en el modelo propuesto original; no incluye Compras, Recepciones ni Obligaciones a Proveedores, que hoy existen en el esquema.
 
 No se proponen todavía tablas para proveedor/compra, recepción, devolución, anulaciones, cuenta corriente/libro de cartera, auditoría, sucursal, lote/caducidad, método de pago o permisos dinámicos. No tienen correspondencia suficiente en las entidades y servicios analizados. Si la política de anulaciones requiere conservar historial, deberá diseñarse antes de habilitar borrado físico de ventas.
 

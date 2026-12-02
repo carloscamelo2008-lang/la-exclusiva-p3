@@ -68,6 +68,7 @@ VALUES ('IV_V117_SELLER', 'Vendedor de laboratorio', '0000000000', 'Ficticia');
 INSERT INTO public.sale (id, created_at, seller_id)
 VALUES ('IV_V117_LEGACY', TIMESTAMP '2026-11-30 10:00:00', 'IV_V117_SELLER');
 \ir ../../migrations/V117__sale_registered_by_user_id.sql
+\ir ../../migrations/V118__supplier_obligations_and_payments.sql
 DO $sale_actor_history$
 BEGIN
     IF NOT EXISTS (

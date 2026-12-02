@@ -539,7 +539,8 @@ def main():
                        "V110__customer_phone_uniqueness.sql", "V111__customer_credit_limit.sql",
                        "V112__audit_actors_and_payment_methods.sql", "V113__retire_customer_credit_limit.sql",
                        "V114__product_image_reference.sql", "V115__individual_general_obligations.sql",
-                       "V116__sale_line_historical_product_name.sql", "V117__sale_registered_by_user_id.sql")
+                       "V116__sale_line_historical_product_name.sql", "V117__sale_registered_by_user_id.sql",
+                       "V118__supplier_obligations_and_payments.sql")
     application_sql = (LAB / "application.psql").read_text(encoding="utf-8")
     applied = tuple(re.findall(r"^\\ir ../../migrations/(V[^\s]+\.sql)$", application_sql, re.MULTILINE))
     assert applied == migration_names, "La secuencia SQL no coincide con las migraciones esperadas."

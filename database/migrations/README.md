@@ -1,12 +1,12 @@
-# Despliegue de V110–V117
+# Despliegue de V110–V118
 
 ## Instalación desde cero
 
 `database/deployment/install.psql` requiere un esquema `public` vacío y el rol
 dueño/instalador con permisos de DDL. Ejecuta el comando documentado en
 [PostgreSQL y JDBC](../README.md#instalación-comercial-y-rol-aplicativo).
-El orden es `V001 → V004 → V002 → V100 … V112 → V113 → V114 → V115 → V116 → V117`. El instalador
-registra las 21 versiones en `public.schema_migration` tras aplicar todas
+El orden es `V001 → V004 → V002 → V100 … V112 → V113 → V114 → V115 → V116 → V117 → V118`. El instalador
+registra las 22 versiones en `public.schema_migration` tras aplicar todas
 las migraciones. `ON_ERROR_STOP` detiene la ejecución ante errores; las
 migraciones tienen transacciones individuales, por lo que un fallo puede dejar
 cambios previos confirmados y sin historial final. Conserva el diagnóstico y
@@ -27,7 +27,7 @@ El laboratorio de GitHub Actions de PR #30 y el escenario comercial autorizado
 del PR #31 aprovisionan clústeres efímeros aislados, aplican el instalador y
 exigen que las tres pruebas del verificador se ejecuten sin omisiones. En esa etapa, el
 escenario comprobó las 20 migraciones hasta V116. El instalador vigente aplica
-21 migraciones hasta V117. Para probarlo localmente, usa un clúster de ensayo con autenticación por contraseña (SCRAM),
+22 migraciones hasta V118. Para probarlo localmente, usa un clúster de ensayo con autenticación por contraseña (SCRAM),
 una base vacía y el mismo instalador. Dos pruebas aíslan los permisos mediante
 `SET LOCAL ROLE` y rollback.
 El smoke test crea un rol temporal con `LOGIN` y privilegios mínimos,
@@ -196,12 +196,36 @@ conservan su `product_id`. El instalador registra V116 en `schema_migration`.
 
 ## Identidad persistente de quien registra la venta (V117)
 
-[`V117__sale_registered_by_user_id.sql`](V117__sale_registered_by_user_id.sql) es
-la versión final del esquema vigente y se aplica después de V116. Añade
+[`V117__sale_registered_by_user_id.sql`](V117__sale_registered_by_user_id.sql) se
+aplica después de V116 y antes de V118. Añade
 `public.sale.registered_by_user_id` como `BIGINT` nullable con una clave foránea
 a `public.user_account(id)` y `ON DELETE RESTRICT`. El campo conserva la cuenta
 autenticada que registró la venta. `sale.seller_id` identifica al vendedor
 asignado. Las ventas anteriores mantienen `NULL` sin reasignación de actores.
-El instalador registra V117 en `public.schema_migration`. Para ensayar una
-actualización de una base existente, sigue el
-[procedimiento incremental controlado](../../docs/operational-backup-restore.md#ensayo-incremental-de-v116-a-v117).
+El instalador registra V117 en `public.schema_migration`. La versión operativa
+vigente es V118; el procedimiento incremental actual está en
+[V117 a V118](../../docs/operational-backup-restore.md#ensayo-incremental-de-v117-a-v118).
+
+## Obligaciones y pagos explícitos a proveedores (V118)
+
+V118 añade `supplier_obligation` y `supplier_obligation_payment`. El importe
+original solo se registra cuando una persona autorizada confirma un soporte o
+saldo del proveedor; crear un pedido o recibir mercancía no genera una deuda.
+Los pagos parciales guardan actor, fecha, medio, huella idempotente y referencia
+única al egreso de `cash_movement`. `paid_amount` se actualiza en la misma
+transacción que el abono y el movimiento de caja. El permiso aplicativo puede
+consultar, insertar y actualizar la obligación, pero solo consultar e insertar
+abonos; no se concede `UPDATE` o `DELETE` sobre sus historiales.
+
+V118 no define vencimientos, intereses, descuentos, impuestos, condiciones de
+crédito, valores por producto ni automatismos desde recepción. `purchase_order_id`
+es opcional y debe pertenecer al mismo proveedor. Para una base existente,
+respalda primero y ensaya V118 sobre una copia aislada V117. Tras aplicar el DDL
+con `ON_ERROR_STOP`, comprueba las dos tablas, los constraints del libro de caja
+y los valores de `schema_migration`; luego registra la versión una sola vez. Si
+el DDL se confirma y falla el registro, detén el proceso y comprueba el esquema
+antes de insertar el registro de versión; no vuelvas a ejecutar el DDL.
+
+El respaldo operativo vigente exige V118 y ensaya restauraciones del esquema
+completo. La guía de actualización incremental está en
+[V117 a V118](../../docs/operational-backup-restore.md#ensayo-incremental-de-v117-a-v118).

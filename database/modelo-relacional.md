@@ -12,10 +12,13 @@ Convención: nombres de tablas y columnas en `snake_case` inglés; documentació
 - `inventory_item` mantiene exactamente una existencia por producto. `total_units` es la fuente de verdad; canastas completas y sueltas se derivan por división y residuo con la capacidad vigente del producto.
 - `stock_movement` registra producto, tipo de movimiento (`movement_type`), unidades, razón y fecha (`occurred_at`). No contiene actor ni referencia a venta en el modelo actual. En Java se mapean esos campos a `StockMovement.type()` y `StockMovement.timestamp()`.
 - `customer` guarda identidad/datos de contacto y saldo agregado (`balance`). `Customer.getBalance()` se mapea a esta columna; el atributo Java existente `saldo` puede mantenerse.
-- `sale` registra fecha, vendedor requerido y cliente opcional. Una venta tiene al menos una `sale_line` y cero o más `sale_payment`.
+- `sale` registra fecha, vendedor requerido, cliente opcional y, desde V117, la cuenta que registró la operación (nullable para conservar las ventas históricas). Una venta tiene al menos una `sale_line` y cero o más `sale_payment`.
 - `sale_line` conserva producto, presentación, cantidad y precio unitario aplicado. Se recomienda además guardar `units_per_basket_snapshot` para que las unidades equivalentes no cambien si luego cambia la capacidad del catálogo. El subtotal es cantidad × precio histórico y no requiere persistencia independiente.
 - `sale_payment` es cada pago/abono positivo de una venta, con fecha (`occurred_at`). El pago inicial positivo también es una fila. No se guarda pago cero.
 - `user_account` representa credenciales, rol, estado, fecha de creación y vínculo opcional con un vendedor.
+- `supplier`, `purchase_order`, `purchase_order_line`, `goods_receipt` y `goods_receipt_line` representan proveedores, pedidos y mercancía recibida. Pedir o recibir mercancía no registra un movimiento de Caja ni implica una deuda.
+- Desde V118, `supplier_obligation` conserva un importe confirmado explícitamente para un proveedor, el saldo original y el abonado, el actor creador y una clave idempotente. El pedido asociado es opcional.
+- `supplier_obligation_payment` registra cada abono con método, fecha, actor, referencia idempotente y vínculo único al egreso correspondiente de `cash_movement`. El servicio actualiza el saldo pagado, el abono y Caja en una misma transacción.
 
 ## Claves y reglas de integridad
 
@@ -75,11 +78,13 @@ Todas las FK usan explícitamente `ON DELETE RESTRICT`, sin cascadas. En particu
 
 Recomendaciones de índices y eliminación de duplicados: `product_price(product_id, presentation_code)` es PK y cubre su FK por el prefijo `product_id`; `inventory_item.product_id` es UNIQUE. Considerar índices no cubiertos para `stock_movement(product_id, occurred_at)`, `sale_line(sale_id)`, `sale_line(product_id)`, `sale_payment(sale_id)`, `sale(seller_id)`, `sale(customer_id, created_at)`, `sale(created_at)` y `user_account(seller_id)`. Un índice compuesto que inicia con una columna puede cubrir búsquedas por esa columna; no agregar una copia simple sin patrón de consulta que la justifique. Confirmar solapamientos antes de crear índices físicos.
 
-## Tablas actuales frente a módulos futuros
+## Tablas implementadas y alcance financiero de proveedores
 
-Actuales o respaldadas directamente por el código: `beer_product`, `product_price`, `inventory_item`, `stock_movement`, `customer`, `seller`, `sale`, `sale_line`, `sale_payment`, `user_account`.
+El esquema vigente en el código incluye `beer_product`, `product_price`, `inventory_item`, `stock_movement`, `customer`, `seller`, `user_account`, `sale`, `sale_line`, `sale_payment`, `supplier`, `purchase_order`, `purchase_order_line`, `goods_receipt`, `goods_receipt_line`, `cash_movement`, `customer_general_obligation`, `customer_general_debt_movement`, `administrative_audit_event`, `supplier_obligation` y `supplier_obligation_payment`. V117 separa la cuenta responsable del vendedor asociado; V118 agrega el libro explícito de obligaciones de proveedores.
 
-Futuras/no incluidas: proveedores y compras/recepciones, órdenes de compra, devoluciones/anulaciones, cartera como libro de transacciones, auditoría de cambios, catálogo normalizado de grupos de envases, métodos de pago, permisos/roles configurables, sucursales, lotes y caducidad. Se excluyen porque no hay atributos o flujos equivalentes en los archivos inspeccionados.
+V118 no calcula deudas a partir de pedidos o recepciones y no incluye vencimientos, intereses, términos de crédito, descuentos, impuestos ni costos por producto. Cada obligación requiere un monto y concepto confirmados por una persona autorizada. `SUPPLIER_PAYMENT` se representa como egreso de Caja y permanece vinculado a su abono para conciliación. El permiso de gestión queda restringido a administradores.
+
+Fuera del alcance vigente permanecen devoluciones/anulaciones, márgenes con costos reales, sucursales, lotes y caducidad. No se inventan esos movimientos ni se borran registros financieros para compensarlos.
 
 ## Decisiones para aprobación
 

@@ -61,6 +61,7 @@ public final class PurchasesController {
     @FXML private TableView<OrderLineRequest> draftOrderTable;
     @FXML private TableView<ReceiptLineRequest> draftReceiptTable;
     @FXML private TableView<GoodsReceipt> historyTable;
+    @FXML private SupplierPayablesController supplierPayablesController;
 
     private SupplierService suppliers;
     private PurchaseOrderService orders;
@@ -75,6 +76,9 @@ public final class PurchasesController {
     private com.laexclusiva.model.PurchaseOrderStatus selectedOrderStatus;
     private final Map<String, BeerProduct> catalog = new HashMap<>();
     private final Map<Long, Supplier> supplierNames = new HashMap<>();
+
+    /** Vista y controlador asociados para conservar una recepción o pago incierto al navegar. */
+    public record Loaded(Parent view, PurchasesController controller) { }
     // Punto de prueba local al paquete; la ruta productiva siempre abre el diálogo real.
     private java.util.function.BiPredicate<String, String> confirmation = this::showConfirmation;
     void setConfirmation(java.util.function.BiPredicate<String, String> confirmation) {
@@ -98,13 +102,31 @@ public final class PurchasesController {
     public static Parent load(SupplierService supplierService, PurchaseOrderService purchaseOrderService,
                               GoodsReceiptService goodsReceiptService, ProductService productService,
                               UserSession session, AuthorizationService authorization) throws IOException {
+        return load(supplierService, purchaseOrderService, goodsReceiptService, productService, session,
+                authorization, null);
+    }
+
+    /** Carga Compras con la sección opcional de obligaciones explícitas a proveedores. */
+    public static Parent load(SupplierService supplierService, PurchaseOrderService purchaseOrderService,
+                              GoodsReceiptService goodsReceiptService, ProductService productService,
+                              UserSession session, AuthorizationService authorization,
+                              com.laexclusiva.service.SupplierObligationService supplierObligations) throws IOException {
+        return loadState(supplierService, purchaseOrderService, goodsReceiptService, productService,
+                session, authorization, supplierObligations).view();
+    }
+
+    /** Carga vista y controlador para que la navegación conserve intenciones inciertas. */
+    public static Loaded loadState(SupplierService supplierService, PurchaseOrderService purchaseOrderService,
+                              GoodsReceiptService goodsReceiptService, ProductService productService,
+                              UserSession session, AuthorizationService authorization,
+                              com.laexclusiva.service.SupplierObligationService supplierObligations) throws IOException {
         FXMLLoader loader = new FXMLLoader(PurchasesController.class.getResource(
                 "/com/laexclusiva/ui/fxml/purchases_view.fxml"));
         Parent view = loader.load();
         PurchasesController controller = loader.getController();
         controller.configure(supplierService, purchaseOrderService, goodsReceiptService, productService, session,
-                authorization);
-        return view;
+                authorization, supplierObligations);
+        return new Loaded(view, controller);
     }
 
     /** Rechaza la configuración histórica que no suministra una autoridad de sesiones. */
@@ -117,6 +139,14 @@ public final class PurchasesController {
     public void configure(SupplierService supplierService, PurchaseOrderService purchaseOrderService,
                           GoodsReceiptService goodsReceiptService, ProductService productService, UserSession session,
                           AuthorizationService authorization) {
+        configure(supplierService, purchaseOrderService, goodsReceiptService, productService, session, authorization, null);
+    }
+
+    /** Conecta compras, recepción y cuentas por pagar bajo la misma sesión autorizada. */
+    public void configure(SupplierService supplierService, PurchaseOrderService purchaseOrderService,
+                          GoodsReceiptService goodsReceiptService, ProductService productService, UserSession session,
+                          AuthorizationService authorization,
+                          com.laexclusiva.service.SupplierObligationService supplierObligations) {
         if (authorization == null) throw new IllegalArgumentException("La autorización es obligatoria.");
         authorization.requireSessionAuthority();
         Objects.requireNonNull(session, "La sesión de compras es obligatoria.");
@@ -129,6 +159,8 @@ public final class PurchasesController {
         this.authorization = authorization;
         updatePermissions();
         handleRefresh();
+        supplierPayablesController.setConfirmation(confirmation);
+        supplierPayablesController.configure(suppliers, orders, supplierObligations, session, authorization);
     }
 
     @FXML

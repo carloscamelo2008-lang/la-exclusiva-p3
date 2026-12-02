@@ -80,5 +80,6 @@
   <Label text="Historial real de recepciones" styleClass="purchase-heading"/>
   <Button fx:id="refreshHistoryButton" text="Actualizar historial" onAction="#handleRefreshHistory"/>
   <TableView fx:id="historyTable" prefHeight="165" minHeight="145" minWidth="0"/>
+   <fx:include fx:id="supplierPayables" source="supplier_payables_view.fxml"/>
  </VBox>
 </ScrollPane>

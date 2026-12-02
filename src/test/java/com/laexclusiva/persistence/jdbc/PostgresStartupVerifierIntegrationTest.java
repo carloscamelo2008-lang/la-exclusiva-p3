@@ -93,6 +93,8 @@ class PostgresStartupVerifierIntegrationTest {
                         assertDeniedMutation(statement, "DELETE FROM public.cash_movement WHERE false");
                         assertDeniedMutation(statement,
                                 "UPDATE public.beer_product SET name = name WHERE id = '" + imageProductId + "'");
+                        assertDeniedMutation(statement,
+                                "UPDATE public.supplier_obligation SET original_amount = original_amount WHERE false");
                     }
                 }
                 new PostgresStartupVerifier(provider).verify();
@@ -138,7 +140,7 @@ class PostgresStartupVerifierIntegrationTest {
     }
 
     @Test
-    void acceptsNonSuperuserWithExactMinimumGrantsThroughV117() throws SQLException {
+    void acceptsNonSuperuserWithExactMinimumGrantsThroughV118() throws SQLException {
         DatabaseConfig config = testConfig();
         try (Connection connection = new JdbcConnectionProvider(config).openConnection()) {
             useApplicationRole(connection, null);
@@ -227,6 +229,7 @@ class PostgresStartupVerifierIntegrationTest {
         expected.put("V115", "V115__individual_general_obligations.sql");
         expected.put("V116", "V116__sale_line_historical_product_name.sql");
         expected.put("V117", "V117__sale_registered_by_user_id.sql");
+        expected.put("V118", "V118__supplier_obligations_and_payments.sql");
         Map<String, String> installed = new LinkedHashMap<>();
         try (var statement = connection.createStatement();
              var rows = statement.executeQuery("SELECT version, script_name FROM public.schema_migration")) {
@@ -235,7 +238,7 @@ class PostgresStartupVerifierIntegrationTest {
                 assertNull(previous, "El instalador registró una migración duplicada.");
             }
         }
-        assertEquals(expected, installed, "El instalador debe registrar exactamente las 19 versiones.");
+        assertEquals(expected, installed, "El instalador debe registrar exactamente las 22 versiones.");
     }
 
     private static void assertDeniedMutation(java.sql.Statement statement, String sql) throws SQLException {
@@ -287,6 +290,8 @@ class PostgresStartupVerifierIntegrationTest {
         assertColumnPrivilege(connection, "public.beer_product", "name", "UPDATE", false);
         assertColumnPrivilege(connection, "public.sale", "id", "UPDATE", true);
         assertColumnPrivilege(connection, "public.sale", "customer_id", "UPDATE", false);
+        assertColumnPrivilege(connection, "public.supplier_obligation", "paid_amount", "UPDATE", true);
+        assertColumnPrivilege(connection, "public.supplier_obligation", "original_amount", "UPDATE", false);
     }
 
     private static void assertColumnPrivilege(Connection connection, String table, String column,
