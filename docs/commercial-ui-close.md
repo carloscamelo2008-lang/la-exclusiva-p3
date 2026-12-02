@@ -48,3 +48,9 @@ Las evidencias (logs completos, fuentes de harness externos, PDF, páginas rende
 - Confirmación de las seis asociaciones SKU/foto; el README del catálogo aún las califica como propuestas y señala la ambigüedad Águila/Aguilita. Precios, costos y stock auténticos pertenecen al dueño/Carlos.
 - Laboratorio PostgreSQL para el nuevo PR: no hay Docker local disponible. Las barreras actuales de Actions autorizan PR concretos; no se ampliaron ni debilitaron. La ejecución satisfactoria del PR #36 es antecedente, no prueba de este HEAD. Se requiere validación PostgreSQL autorizada del nuevo HEAD y aceptación A14/A16.
 - Revisiones de Carlos y Jesús y aceptación manual de negocio. Ningún PR se fusiona automáticamente.
+
+## Actualización de integración — PR #43
+
+Integrado origin/develop 7e1dfc7 por merge normal 6f534456, sin conflictos. PR #43 agrega aceptación financiera, reinicio y recuperación del laboratorio; no incorpora J1 ni J2 y no cambia contratos productivos. El árbol src/main de nuestra rama se conserva idéntico al HEAD anterior. Las barreras de autorización recibidas se conservan sin modificaciones propias.
+
+Temurin 17.0.21+9: 52 barreras aprobadas; dirigidas 55 casos (35 aprobados, 20 PostgreSQL omitidos, cero fallos/errores). Verificación general definitiva: 1115 casos, 1029 aprobados, 86 PostgreSQL omitidos, cero fallos/errores. Los cuatro casos adicionales son integraciones PostgreSQL y se omiten fuera del laboratorio autorizado. No se suman ejecuciones ni se sustituye la validación PostgreSQL del HEAD nuevo por resultados del PR #43. Persisten las dependencias y límites documentados arriba.
