@@ -113,7 +113,7 @@ class IdentityValidationPlanTest {
     }
 
     @Test
-    void commercialInstallerAppliesAndRegistersTheTwentyOneMigrationsThroughV117() throws Exception {
+    void commercialInstallerAppliesAndRegistersTheTwentyTwoMigrationsThroughV118() throws Exception {
         String installer = Files.readString(Path.of("database/deployment/install.psql")).replace("\r\n", "\n");
         List<String> expected = List.of(
                 "V001|V001__initial_schema.sql", "V004|V004__purchase_orders.sql",
@@ -127,7 +127,8 @@ class IdentityValidationPlanTest {
                 "V112|V112__audit_actors_and_payment_methods.sql",
                 "V113|V113__retire_customer_credit_limit.sql", "V114|V114__product_image_reference.sql",
                 "V115|V115__individual_general_obligations.sql", "V116|V116__sale_line_historical_product_name.sql",
-                "V117|V117__sale_registered_by_user_id.sql");
+                "V117|V117__sale_registered_by_user_id.sql",
+                "V118|V118__supplier_obligations_and_payments.sql");
         Matcher apply = Pattern.compile("^\\\\ir ../migrations/(V[^\\s]+\\.sql)$", Pattern.MULTILINE)
                 .matcher(installer);
         List<String> applied = applyResults(apply);

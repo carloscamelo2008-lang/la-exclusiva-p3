@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.TitledPane?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.VBox?>
+
+<TitledPane fx:id="root" text="Obligaciones y pagos a proveedores" expanded="false" animated="false"
+            xmlns="http://javafx.com/javafx/17.0.2-ea" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="com.laexclusiva.ui.controller.SupplierPayablesController">
+  <content>
+    <VBox spacing="9" minWidth="0" styleClass="purchase-editor">
+      <Label text="Las compras y recepciones no generan una deuda automáticamente. Registre el saldo únicamente con el valor confirmado por el negocio. No hay vencimientos ni intereses en este registro." wrapText="true" styleClass="purchase-help"/>
+      <FlowPane hgap="8" vgap="8">
+        <VBox spacing="3"><Label text="Proveedor"/><ComboBox fx:id="supplierCombo" promptText="Seleccione proveedor" accessibleText="Proveedor de la obligación" prefWidth="260"/></VBox>
+        <VBox spacing="3"><Label text="Pedido relacionado (opcional)"/><ComboBox fx:id="purchaseOrderCombo" promptText="Sin pedido asociado" accessibleText="Pedido asociado opcional" prefWidth="245"/></VBox>
+        <VBox spacing="3"><Label text="Valor original informado"/><TextField fx:id="originalAmountField" promptText="0,00" accessibleText="Valor original de la obligación" prefWidth="180"/></VBox>
+      </FlowPane>
+      <TextField fx:id="conceptField" promptText="Concepto o referencia del soporte" accessibleText="Concepto de la obligación"/>
+      <FlowPane hgap="8" vgap="8">
+        <Button fx:id="createButton" text="Registrar obligación" onAction="#handleCreate"/>
+        <Button fx:id="refreshButton" text="Actualizar" onAction="#handleRefresh"/>
+        <VBox spacing="3"><Label text="Referencia idempotente (copie para recuperar)"/><TextField fx:id="createKeyField" accessibleText="Referencia idempotente de la obligación" prefWidth="290"/></VBox>
+      </FlowPane>
+      <Label fx:id="messageLabel" wrapText="true" styleClass="purchase-message"/>
+      <Label text="Saldos registrados" styleClass="purchase-heading"/>
+      <TableView fx:id="obligationsTable" prefHeight="190" minHeight="150" minWidth="0"/>
+      <Label fx:id="selectedLabel" text="Seleccione una obligación para consultar sus abonos." wrapText="true" styleClass="purchase-help"/>
+      <FlowPane hgap="8" vgap="8">
+        <VBox spacing="3"><Label text="Abono"/><TextField fx:id="paymentAmountField" promptText="0,00" accessibleText="Importe del abono" prefWidth="180"/></VBox>
+        <VBox spacing="3"><Label text="Medio de pago"/><ComboBox fx:id="paymentMethodCombo" promptText="Seleccione medio" accessibleText="Medio del pago" prefWidth="190"/></VBox>
+        <Button fx:id="payButton" text="Registrar abono" onAction="#handlePay"/>
+        <VBox spacing="3"><Label text="Referencia idempotente (copie para recuperar)"/><TextField fx:id="paymentKeyField" accessibleText="Referencia idempotente del pago" prefWidth="290"/></VBox>
+      </FlowPane>
+      <Label text="Historial de pagos y conciliación en Caja" styleClass="purchase-heading"/>
+      <TableView fx:id="paymentsTable" prefHeight="140" minHeight="110" minWidth="0"/>
+      <Label fx:id="paymentMessageLabel" wrapText="true" styleClass="purchase-message"/>
+    </VBox>
+  </content>
+  <padding><Insets top="8" right="8" bottom="8" left="8"/></padding>
+</TitledPane>

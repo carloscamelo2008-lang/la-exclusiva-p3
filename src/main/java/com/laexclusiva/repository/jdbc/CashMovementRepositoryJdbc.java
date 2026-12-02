@@ -155,7 +155,7 @@ public final class CashMovementRepositoryJdbc implements CashMovementRepository 
         if (movement.idempotencyKey().length() > 255 || movement.sourceReference().length() > 255) {
             throw new IllegalArgumentException("La referencia de caja supera el límite de almacenamiento.");
         }
-        if (!movement.sourceType().matches("MANUAL|SALE_INITIAL|SALE_INSTALLMENT|GENERAL_DEBT_PAYMENT")) {
+        if (!movement.sourceType().matches("MANUAL|SALE_INITIAL|SALE_INSTALLMENT|GENERAL_DEBT_PAYMENT|SUPPLIER_OBLIGATION_PAYMENT")) {
             throw new IllegalArgumentException("El origen del movimiento de caja no es válido.");
         }
     }

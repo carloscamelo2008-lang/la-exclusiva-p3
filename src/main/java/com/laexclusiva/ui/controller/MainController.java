@@ -64,6 +64,9 @@ public class MainController {
     private boolean sessionClosed;
     private FollowupRecoveryContext followupRecovery;
     private final IndividualObligationsController.Recovery obligationRecovery = new IndividualObligationsController.Recovery();
+    private Node purchasesView;
+    private PurchasesController purchasesController;
+    private UserSession purchasesViewSession;
 
     public void setCustomerService(CustomerService customerService) {
         this.customerService = customerService;
@@ -78,6 +81,7 @@ public class MainController {
             throw new IllegalArgumentException("La composición de servicios es obligatoria.");
         }
         services.authorization().requireSessionAuthority();
+        if (applicationServices != null && applicationServices != services) clearPurchasesView();
         if (followupRecovery != null && authorizationService != services.authorization()) {
             followupRecovery.close(); followupRecovery = null;
         }
@@ -97,6 +101,7 @@ public class MainController {
     public void setAuthorizationService(AuthorizationService authorizationService) {
         if (authorizationService == null) throw new IllegalArgumentException("La autorización es obligatoria.");
         authorizationService.requireSessionAuthority();
+        if (this.authorizationService != null && this.authorizationService != authorizationService) clearPurchasesView();
         if (followupRecovery != null && this.authorizationService != authorizationService) {
             followupRecovery.close(); followupRecovery = null;
         }
@@ -113,6 +118,7 @@ public class MainController {
         UserSession closingSession = currentSession;
         currentSession = null;
         if (portfolioPaymentRecovery != null) portfolioPaymentRecovery.clear();
+        clearPurchasesView();
         obligationRecovery.clear();
         sessionClosed = true;
         disableProtectedNavigation();
@@ -361,9 +367,16 @@ public class MainController {
             return;
         }
         try {
-            Node view = PurchasesController.load(purchases.suppliers(), purchases.orders(), purchases.receipts(),
-                    productService, currentSession, authorizationService);
-            rootPane.setCenter(view);
+            if (purchasesView == null || purchasesViewSession != currentSession) {
+                PurchasesController.Loaded loaded = PurchasesController.loadState(
+                        purchases.suppliers(), purchases.orders(), purchases.receipts(), productService, currentSession,
+                        authorizationService,
+                        applicationServices == null ? null : applicationServices.supplierObligations().orElse(null));
+                purchasesView = loaded.view();
+                purchasesController = loaded.controller();
+                purchasesViewSession = currentSession;
+            }
+            rootPane.setCenter(purchasesView);
             selectNavigation(btnPurchases);
             navigationMessage.setText("");
         } catch (IOException | RuntimeException failure) {
@@ -404,6 +417,7 @@ public class MainController {
         }
         // Una vista administrativa anterior no debe permanecer visible al cambiar de identidad.
         if (currentSession != null && currentSession != session && rootPane != null && dashboard != null) {
+            clearPurchasesView();
             rootPane.setCenter(dashboard);
             navigationMessage.setText("");
         }
@@ -451,6 +465,12 @@ public class MainController {
         btnAdminUsers.setDisable(false);
         refreshCollectionDashboard();
         selectNavigation(btnDashboard);
+    }
+
+    private void clearPurchasesView() {
+        purchasesView = null;
+        purchasesController = null;
+        purchasesViewSession = null;
     }
 
     /** Abre la administración completa; las mutaciones vuelven a validarse en el servicio. */

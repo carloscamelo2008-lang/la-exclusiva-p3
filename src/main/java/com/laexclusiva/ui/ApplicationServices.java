@@ -37,6 +37,7 @@ import com.laexclusiva.repository.jdbc.CustomerRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.CustomerCollectionRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.AdministrativeAuditRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.SaleRepositoryJdbc;
+import com.laexclusiva.repository.jdbc.SupplierObligationRepositoryJdbc;
 import com.laexclusiva.repository.jdbc.SellerRepositoryJdbc;
 import com.laexclusiva.service.CustomerAccountStatementService;
 import com.laexclusiva.service.CustomerService;
@@ -53,6 +54,7 @@ import com.laexclusiva.service.CustomerGeneralObligationService;
 import com.laexclusiva.service.InMemoryCustomerGeneralDebtWorkflow;
 import com.laexclusiva.service.CashWorkflow;
 import com.laexclusiva.service.CashWorkflowJdbc;
+import com.laexclusiva.service.SupplierObligationService;
 import com.laexclusiva.service.CommercialReportingService;
 import com.laexclusiva.service.InMemoryCashWorkflow;
 import com.laexclusiva.service.InMemorySalesWorkflow;
@@ -96,6 +98,7 @@ public final class ApplicationServices {
     private final Services purchases;
     private final CollectionAssistantService collections;
     private final AdministrativeAuditService administrativeAudit;
+    private final SupplierObligationService supplierObligations;
 
     private ApplicationServices(CustomerService customers, SellerService sellers, ProductService products,
                                 InventoryService inventory, SalesWorkflow sales,
@@ -105,7 +108,8 @@ public final class ApplicationServices {
                                 CommercialReportingService commercialReporting,
                                 IdentityServices identity, Services purchases,
                                 CollectionAssistantService collections,
-                                AdministrativeAuditService administrativeAudit) {
+                                 AdministrativeAuditService administrativeAudit,
+                                 SupplierObligationService supplierObligations) {
         this.customers = customers;
         this.sellers = sellers;
         this.products = products;
@@ -122,6 +126,7 @@ public final class ApplicationServices {
         this.purchases = purchases;
         this.collections = collections;
         this.administrativeAudit = administrativeAudit;
+        this.supplierObligations = supplierObligations;
     }
 
     /**
@@ -228,7 +233,8 @@ public final class ApplicationServices {
         var accountStatements = CustomerAccountStatementService.inMemory(
                 customers, sales, generalDebt, generalObligations, identity.authorization(), businessClock);
         return new ApplicationServices(customers, sellers, products, inventory, sales, null, false,
-                generalDebt, generalObligations, accountStatements, cash, commercialReporting, identity, purchases, collections, auditService);
+                generalDebt, generalObligations, accountStatements, cash, commercialReporting, identity, purchases,
+                collections, auditService, null);
     }
 
     private static ApplicationServices postgres(JdbcConnectionProvider provider, Map<String, String> environment,
@@ -279,11 +285,16 @@ public final class ApplicationServices {
                 enabled(environment, "LAEXCLUSIVA_PAYMENT_KEY_VERIFIED_BY_ADMIN"));
         Services purchases = PurchasesModuleFactory.postgres(provider, identity.authorization(), identity.users(),
                 products, transactions, inventoryAdjuster, movementRepository);
+        SupplierObligationService supplierObligations = new SupplierObligationService(
+                new SupplierObligationRepositoryJdbc(provider, transactions), cashRepository,
+                purchases.suppliers(), purchases.orders(), identity.users(), identity.authorization(),
+                transactions, businessClock);
         var accountStatements = new CustomerAccountStatementService(customers,
                 saleRepository::findCreditSalesByCustomer, generalObligations, identity.authorization(),
                 transactions, businessClock);
         return new ApplicationServices(customers, sellers, products, inventory, sales, debtQuery, true,
-                generalDebt, generalObligations, accountStatements, cash, commercialReporting, identity, purchases, collections, auditService);
+                generalDebt, generalObligations, accountStatements, cash, commercialReporting, identity, purchases,
+                collections, auditService, supplierObligations);
     }
 
     private static ColombiaContactWindow contactWindow(Map<String, String> environment) {
@@ -358,4 +369,8 @@ public final class ApplicationServices {
     public CollectionAssistantService collectionAssistant() { return collections; }
     /** Lectura de auditoría administrativa revalidada contra la sesión actual. */
     public AdministrativeAuditService administrativeAudit() { return administrativeAudit; }
+    /** Obligaciones explícitas de proveedores; disponibles en el modo comercial PostgreSQL. */
+    public java.util.Optional<SupplierObligationService> supplierObligations() {
+        return java.util.Optional.ofNullable(supplierObligations);
+    }
 }

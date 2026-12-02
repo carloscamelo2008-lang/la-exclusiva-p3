@@ -10,6 +10,14 @@ erDiagram
     SELLER o|--o{ USER_ACCOUNT : "puede tener cuenta"
     SALE ||--|{ SALE_LINE : "incluye"
     SALE ||--o{ SALE_PAYMENT : "recibe"
+    USER_ACCOUNT o|--o{ SALE : "registra desde V117"
+    SUPPLIER ||--o{ PURCHASE_ORDER : "recibe pedidos"
+    SUPPLIER ||--o{ SUPPLIER_OBLIGATION : "tiene saldos confirmados"
+    PURCHASE_ORDER o|--o{ SUPPLIER_OBLIGATION : "referencia opcional"
+    SUPPLIER_OBLIGATION ||--o{ SUPPLIER_OBLIGATION_PAYMENT : "recibe abonos"
+    CASH_MOVEMENT ||--o| SUPPLIER_OBLIGATION_PAYMENT : "egreso conciliado"
+    USER_ACCOUNT ||--o{ SUPPLIER_OBLIGATION : "confirma"
+    USER_ACCOUNT ||--o{ SUPPLIER_OBLIGATION_PAYMENT : "registra"
 
     BEER_PRODUCT {
         varchar(64) id PK
@@ -56,6 +64,7 @@ erDiagram
         timestamp created_at
         varchar(32) seller_id FK
         varchar(64) customer_id FK "nullable"
+        bigint registered_by_user_id FK "nullable; V117 actor, historial anterior NULL"
     }
     SALE_LINE {
         bigint id PK
@@ -80,4 +89,44 @@ erDiagram
         boolean active
         varchar(32) seller_id FK "nullable"
         timestamp created_at
+    }
+    SUPPLIER {
+        bigint id PK
+        varchar name
+        varchar tax_id
+        varchar contact_info
+        boolean active
+    }
+    PURCHASE_ORDER {
+        bigint id PK
+        bigint supplier_id FK
+        varchar status
+        bigint created_by_user_id FK
+        timestamp created_at
+    }
+    SUPPLIER_OBLIGATION {
+        bigint id PK
+        bigint supplier_id FK
+        bigint purchase_order_id FK "nullable; supplier must match"
+        varchar(240) concept
+        numeric(19,2) original_amount
+        numeric(19,2) paid_amount
+        bigint created_by_user_id FK
+        varchar(64) idempotency_key UK
+    }
+    SUPPLIER_OBLIGATION_PAYMENT {
+        bigint id PK
+        bigint obligation_id FK
+        numeric(19,2) amount
+        varchar(24) payment_method
+        bigint paid_by_user_id FK
+        bigint cash_movement_id FK,UK
+        varchar(64) idempotency_key UK
+    }
+    CASH_MOVEMENT {
+        bigint id PK
+        varchar direction
+        varchar category
+        varchar source_type
+        varchar idempotency_key UK
     }

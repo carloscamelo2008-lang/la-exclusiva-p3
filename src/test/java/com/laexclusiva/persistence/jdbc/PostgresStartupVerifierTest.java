@@ -31,6 +31,8 @@ class PostgresStartupVerifierTest {
             Map.entry("product_price", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("inventory_item", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("supplier", Set.of("SELECT", "INSERT", "UPDATE")),
+            Map.entry("supplier_obligation", Set.of("SELECT", "INSERT", "UPDATE (paid_amount)")),
+            Map.entry("supplier_obligation_payment", Set.of("SELECT", "INSERT")),
             Map.entry("purchase_order", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("purchase_order_line", Set.of("SELECT", "INSERT", "UPDATE")),
             Map.entry("customer_collection_profile", Set.of("SELECT", "INSERT", "UPDATE")),
@@ -112,6 +114,21 @@ class PostgresStartupVerifierTest {
     }
 
     @Test
+    void rejectsSchemaWithoutSupplierPayablesMigrationOrColumns() {
+        Fixture withoutVersion = new Fixture();
+        withoutVersion.v118Applied = false;
+        assertFailure(withoutVersion.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
+
+        Fixture withoutObligation = new Fixture();
+        withoutObligation.columns.get("supplier_obligation").remove("paid_amount");
+        assertFailure(withoutObligation.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
+
+        Fixture withoutPaymentLink = new Fixture();
+        withoutPaymentLink.columns.get("supplier_obligation_payment").remove("cash_movement_id");
+        assertFailure(withoutPaymentLink.verifier(), PostgresStartupVerifier.Failure.INCOMPATIBLE_SCHEMA);
+    }
+
+    @Test
     void rejectsMissingCriticalColumn() {
         Fixture fixture = new Fixture();
         fixture.columns.get("customer").remove("legacy_credit_limit");
@@ -155,6 +172,14 @@ class PostgresStartupVerifierTest {
         fixture.grants.put("beer_product", Set.of("SELECT", "INSERT"));
         var failure = assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INSUFFICIENT_PRIVILEGES);
         assertTrue(failure.getMessage().contains("UPDATE (image_filename) sobre public.beer_product"));
+    }
+
+    @Test
+    void rejectsMissingSupplierObligationBalanceUpdatePrivilege() {
+        Fixture fixture = new Fixture();
+        fixture.grants.put("supplier_obligation", Set.of("SELECT", "INSERT"));
+        var failure = assertFailure(fixture.verifier(), PostgresStartupVerifier.Failure.INSUFFICIENT_PRIVILEGES);
+        assertTrue(failure.getMessage().contains("UPDATE (paid_amount) sobre public.supplier_obligation"));
     }
 
     @Test
@@ -203,6 +228,7 @@ class PostgresStartupVerifierTest {
         private boolean v115Applied = true;
         private boolean v116Applied = true;
         private boolean v117Applied = true;
+        private boolean v118Applied = true;
         private boolean historyReadable = true;
 
         private Fixture() {
@@ -213,6 +239,8 @@ class PostgresStartupVerifierTest {
             columns.get("sale").add("registered_by_user_id");
             columns.get("sale_line").add("historical_product_name");
             columns.get("customer_general_obligation").addAll(Set.of("pending_amount", "status"));
+            columns.get("supplier_obligation").addAll(Set.of("original_amount", "paid_amount"));
+            columns.get("supplier_obligation_payment").add("cash_movement_id");
             columns.get("customer_general_debt_movement").add("obligation_id");
             columns.get("seller").add("active");
             columns.get("customer").add("legacy_credit_limit");
@@ -251,7 +279,8 @@ class PostgresStartupVerifierTest {
                                     permissions.contains("SELECT"), permissions.contains("INSERT"),
                                     permissions.contains("UPDATE"), permissions.contains("DELETE"),
                                     column.equals("id") && permissions.contains("UPDATE (id)"),
-                                    column.equals("image_filename") && permissions.contains("UPDATE (image_filename)")});
+                                    column.equals("image_filename") && permissions.contains("UPDATE (image_filename)"),
+                                    column.equals("paid_amount") && permissions.contains("UPDATE (paid_amount)")});
                         }));
                         yield rows(catalogRows.toArray(Object[][]::new));
                     }
@@ -261,7 +290,8 @@ class PostgresStartupVerifierTest {
                     if (!historyReadable) {
                         throw new SQLException("Detalle interno", "42501");
                     }
-                    yield rows(new Object[][]{{v113Applied && v114Applied && v115Applied && v116Applied && v117Applied}});
+                    yield rows(new Object[][]{{v113Applied && v114Applied && v115Applied && v116Applied
+                            && v117Applied && v118Applied}});
                 }
                 default -> throw new AssertionError(method);
             });

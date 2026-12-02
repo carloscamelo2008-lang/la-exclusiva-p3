@@ -34,7 +34,7 @@ Para las pruebas automatizadas, define `LAEXCLUSIVA_TEST_DB_URL` con la base ais
 
 ## Migraciones
 
-Las migraciones son SQL versionado, no se ejecutan automáticamente al iniciar la aplicación. El conjunto actual del repositorio incluye `V001`, `V002`, `V004` y `V100`–`V117`; los saltos de numeración son intencionales. La ruta aplicada por el laboratorio se declara en `database/validation/identity/application.psql`; los requisitos de cada versión están en sus encabezados y en el [contrato JDBC](jdbc-integration-contract.md). Antes de aplicar una migración, verifica manualmente el servidor, el nombre de base y el estado de esquema. No repitas una versión ya aplicada. Para pruebas que puedan insertar o limpiar fixtures, utiliza exclusivamente una base ficticia y aislada `la_exclusiva_test` o el laboratorio efímero de CI.
+Las migraciones son SQL versionado, no se ejecutan automáticamente al iniciar la aplicación. El conjunto actual del repositorio incluye `V001`, `V002`, `V004` y `V100`–`V118`; los saltos de numeración son intencionales. La ruta aplicada por el laboratorio se declara en `database/validation/identity/application.psql`; los requisitos de cada versión están en sus encabezados y en el [contrato JDBC](jdbc-integration-contract.md). Antes de aplicar una migración, verifica manualmente el servidor, el nombre de base y el estado de esquema. No repitas una versión ya aplicada. Para pruebas que puedan insertar o limpiar fixtures, utiliza exclusivamente una base ficticia y aislada `la_exclusiva_test` o el laboratorio efímero de CI.
 ### Instalación comercial y rol aplicativo
 
 En una base local nueva, con el esquema `public` vacío, confirma el servidor, puerto,
@@ -44,9 +44,9 @@ base y rol instalador. Desde la raíz del repositorio ejecuta:
 psql -X -h localhost -p 5432 -U rol_instalador -d la_exclusiva -f database/deployment/install.psql
 ```
 
-El instalador aplica las 21 migraciones en el orden comprobado, termina en
-`V117` y registra cada versión una sola vez en `public.schema_migration`.
-Conserva el orden anterior y aplica V117 después de V116.
+El instalador aplica las 22 migraciones en el orden comprobado, termina en
+`V118` y registra cada versión una sola vez en `public.schema_migration`.
+Conserva el orden anterior y aplica V118 después de V117.
 La precondición de esquema vacío y `ON_ERROR_STOP` hacen que rechace
 bases preexistentes y se detenga ante un error. Las migraciones conservan sus
 transacciones individuales; si una falla después de otras ya confirmadas, la
@@ -78,9 +78,12 @@ GRANT SELECT, INSERT, UPDATE ON public.user_account, public.seller, public.custo
 GRANT SELECT, INSERT ON public.beer_product, public.sale, public.sale_line,
     public.sale_payment, public.customer_general_debt_movement, public.stock_movement,
     public.cash_movement, public.goods_receipt, public.goods_receipt_line,
-    public.customer_collection_follow_up, public.administrative_audit_event TO la_exclusiva_app;
+    public.customer_collection_follow_up, public.administrative_audit_event,
+    public.supplier_obligation_payment TO la_exclusiva_app;
 GRANT UPDATE (image_filename) ON public.beer_product TO la_exclusiva_app;
 GRANT UPDATE (id) ON public.sale TO la_exclusiva_app;
+GRANT SELECT, INSERT ON public.supplier_obligation TO la_exclusiva_app;
+GRANT UPDATE (paid_amount) ON public.supplier_obligation TO la_exclusiva_app;
 ```
 
 | Tabla en `public` | Permisos requeridos | Uso JDBC |
@@ -108,6 +111,8 @@ GRANT UPDATE (id) ON public.sale TO la_exclusiva_app;
 | `customer_collection_reminder` | SELECT, INSERT, UPDATE | Registrar avisos y actualizar su estado de entrega |
 | `customer_collection_follow_up` | SELECT, INSERT | Registrar y consultar seguimientos |
 | `administrative_audit_event` | SELECT, INSERT | Registrar y consultar eventos de auditoría |
+| `supplier_obligation` | SELECT, INSERT, UPDATE (`paid_amount`) | Registrar obligaciones confirmadas y actualizar únicamente su saldo pagado |
+| `supplier_obligation_payment` | SELECT, INSERT | Registrar abonos idempotentes con actor y egreso de Caja |
 
 `UPDATE (id)` permite el `SELECT … FOR UPDATE` de Ventas. PostgreSQL también
 permite actualizar esa columna con la misma concesión. El repositorio la
@@ -129,8 +134,8 @@ aplicar esta matriz. `GRANT` agrega permisos y deja vigentes los anteriores.
 Comprueba también permisos efectivos heredados de `PUBLIC` u otras membresías.
 
 `PostgresStartupVerifier.verify()` valida la conexión, las tablas y columnas
-requeridas para el esquema V117, incluida `public.sale.registered_by_user_id`,
-y la presencia explícita de V113, V114, V115, V116 y V117 en
+requeridas para el esquema V118, incluidas `public.sale.registered_by_user_id`,
+`public.supplier_obligation` y `public.supplier_obligation_payment`, y la presencia explícita de V113 a V118 en
 `schema_migration` y los privilegios requeridos. El arranque comercial lo
 ejecuta en segundo plano antes de habilitar el login o el asistente de alta.
 El asistente solo aparece si `public.user_account` está vacía. El alta y su
@@ -138,7 +143,7 @@ evento de auditoría se confirman en la misma transacción.
 
 El laboratorio de composición de la aplicación instala migraciones sin crear
 `schema_migration`; el escenario comercial separado ejecuta el instalador y
-comprueba el historial de las 21 versiones hasta V117. Antes de ejecutar pruebas con
+comprueba el historial de las 22 versiones hasta V118. Antes de ejecutar pruebas con
 escrituras, verifica servidor, base y esquema, y usa exclusivamente
 `la_exclusiva_test` en un laboratorio aislado.
 
