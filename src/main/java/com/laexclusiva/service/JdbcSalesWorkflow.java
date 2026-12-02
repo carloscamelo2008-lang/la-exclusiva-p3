@@ -37,11 +37,12 @@ import java.util.UUID;
 
 /** Coordina ventas y abonos JDBC dentro de una sola transacción compartida. */
 public final class JdbcSalesWorkflow implements SalesWorkflow {
-    private boolean requireAuthenticatedSales;
+    private AuthorizationService saleAuthorization;
 
     /** Activa la exigencia de actor para la composición de la aplicación. */
-    public JdbcSalesWorkflow requireAuthenticatedSales() {
-        requireAuthenticatedSales = true;
+    public JdbcSalesWorkflow requireAuthenticatedSales(AuthorizationService authorization) {
+        java.util.Objects.requireNonNull(authorization).requireSessionAuthority();
+        saleAuthorization = authorization;
         return this;
     }
     private final ProductRepository products;
@@ -148,7 +149,8 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
     public Sale registerSale(List<StockRequest> lines, String sellerId, String customerId,
                              BigDecimal initialPayment, String idempotencyKey, PaymentMethod paymentMethod) {
         requirePaymentMethod(paymentMethod);
-        AuthorizationService.requireSaleSeller(sellerId, requireAuthenticatedSales);
+        Long actor = saleAuthorization == null ? AuthorizationService.saleRegistrationActor(sellerId)
+                : Long.valueOf(saleAuthorization.requireSaleRegistration(sellerId));
         List<StockRequest> requests = validateRequests(lines);
         requireId(sellerId, "El vendedor es obligatorio.");
         requireId(idempotencyKey, "La clave idempotente de la venta es obligatoria.");
@@ -160,12 +162,13 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
         }
         String fingerprint = SaleRequestFingerprint.calculate(requests, sellerId, customerId, initialPayment);
         return transactions.inTransaction(() -> registerSaleInTransaction(
-                requests, sellerId, customerId, initialPayment, idempotencyKey, fingerprint, paymentMethod));
+                requests, sellerId, customerId, initialPayment, idempotencyKey, fingerprint, paymentMethod, actor));
     }
 
     private Sale registerSaleInTransaction(List<StockRequest> requests, String sellerId,
                                            String customerId, BigDecimal initialPayment,
-                                           String idempotencyKey, String fingerprint, PaymentMethod paymentMethod) {
+                                           String idempotencyKey, String fingerprint, PaymentMethod paymentMethod,
+                                           Long actor) {
         Sale existing = findMatchingRequest(idempotencyKey, fingerprint);
         if (existing != null) {
             if (initialPayment.signum() > 0) verifyCashPaymentMethod("SALE-INITIAL:" + existing.getId(), paymentMethod);
@@ -199,7 +202,7 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
         }
 
         Sale sale = new Sale(BusinessTime.now(clock), seller, customer, saleLines, initialPayment,
-                AuthorizationService.operationUserId());
+                actor, null, actor);
         BigDecimal outstanding = sale.calculateBalance();
         if (customer != null) {
             requireConsistentCustomerBalance(customer);
@@ -228,7 +231,7 @@ public final class JdbcSalesWorkflow implements SalesWorkflow {
             inventory.decreaseStock(entry.getKey(), entry.getValue());
             movements.save(new StockMovement(entry.getKey(), MovementType.EXIT, entry.getValue(),
                     "Venta " + sale.getId(), BusinessTime.now(clock), null, null,
-                    AuthorizationService.operationUserId()));
+                    actor));
         }
         if (outstanding.signum() > 0) {
             customerBalances.increaseBalance(customerId, outstanding);

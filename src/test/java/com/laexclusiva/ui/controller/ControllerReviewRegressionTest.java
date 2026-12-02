@@ -217,10 +217,12 @@ class ControllerReviewRegressionTest {
             BeerProduct product = services.products().findById("COSTENITA_175");
             services.inventory().addStock(product.getId(), 0, 4, "Fixture JavaFX de cartera");
             BigDecimal initialPayment = new BigDecimal("1000.00");
-            Sale targetSale = IDENTITY.authorization().execute(adminSession(), com.laexclusiva.model.Permission.REGISTER_SALE, () -> services.sales().registerSale(List.of(
+            var saleIdentity = new IdentityTestFixture(services);
+            var saleAdmin = saleIdentity.issue(UserRole.ADMINISTRATOR).session();
+            Sale targetSale = services.authorization().execute(saleAdmin, com.laexclusiva.model.Permission.REGISTER_SALE, () -> services.sales().registerSale(List.of(
                     new StockRequest(product.getId(), SalePresentation.UNIT, 1)), seller.getId(), targetId,
                     initialPayment, "ui-portfolio-target-sale"));
-            Sale otherSale = IDENTITY.authorization().execute(adminSession(), com.laexclusiva.model.Permission.REGISTER_SALE, () -> services.sales().registerSale(List.of(
+            Sale otherSale = services.authorization().execute(saleAdmin, com.laexclusiva.model.Permission.REGISTER_SALE, () -> services.sales().registerSale(List.of(
                     new StockRequest(product.getId(), SalePresentation.UNIT, 1)), seller.getId(), otherId,
                     initialPayment, "ui-portfolio-other-sale"));
             assertEquals(0, targetSale.calculateTotal().compareTo(new BigDecimal("2500.00")));
@@ -310,8 +312,9 @@ class ControllerReviewRegressionTest {
 
             FXMLLoader loader = load("sales_view.fxml");
             SalesController controller = loader.getController();
+            controller.setAuthorizationService(services.authorization());
             controller.configure(services.products(), services.inventory(), services.customers(),
-                    services.sellers(), sales, adminSession());
+                    services.sellers(), sales, new IdentityTestFixture(services).issue(UserRole.ADMINISTRATOR).session());
             ((ComboBox<BeerProduct>) loader.getNamespace().get("productCombo")).setValue(product);
             ((ComboBox<SalePresentation>) loader.getNamespace().get("presentationCombo"))
                     .setValue(SalePresentation.UNIT);
@@ -350,8 +353,10 @@ class ControllerReviewRegressionTest {
             services.inventory().addStock(product.getId(), 0, 1, "Fixture de stock insuficiente");
             StockRejectedOnceWorkflow sales = new StockRejectedOnceWorkflow(services.sales(), product.getId());
             FXMLLoader loader = load("sales_view.fxml");
-            ((SalesController) loader.getController()).configure(services.products(), services.inventory(),
-                    services.customers(), services.sellers(), sales, adminSession());
+            SalesController controller = loader.getController();
+            controller.setAuthorizationService(services.authorization());
+            controller.configure(services.products(), services.inventory(),
+                    services.customers(), services.sellers(), sales, new IdentityTestFixture(services).issue(UserRole.ADMINISTRATOR).session());
             ((ComboBox<BeerProduct>) loader.getNamespace().get("productCombo")).setValue(product);
             ((ComboBox<SalePresentation>) loader.getNamespace().get("presentationCombo"))
                     .setValue(SalePresentation.UNIT);
@@ -404,8 +409,10 @@ class ControllerReviewRegressionTest {
             services.inventory().addStock(product.getId(), 0, 1, "Fixture de respuesta incierta");
             UncertainSaleWorkflow sales = new UncertainSaleWorkflow(services.sales());
             FXMLLoader loader = load("sales_view.fxml");
-            ((SalesController) loader.getController()).configure(services.products(), services.inventory(),
-                    services.customers(), services.sellers(), sales, adminSession());
+            SalesController controller = loader.getController();
+            controller.setAuthorizationService(services.authorization());
+            controller.configure(services.products(), services.inventory(),
+                    services.customers(), services.sellers(), sales, new IdentityTestFixture(services).issue(UserRole.ADMINISTRATOR).session());
             ((ComboBox<BeerProduct>) loader.getNamespace().get("productCombo")).setValue(product);
             ((ComboBox<SalePresentation>) loader.getNamespace().get("presentationCombo"))
                     .setValue(SalePresentation.UNIT);
@@ -445,8 +452,9 @@ class ControllerReviewRegressionTest {
             UncertainSaleWorkflow sales = new UncertainSaleWorkflow(services.sales());
             FXMLLoader loader = load("sales_view.fxml");
             SalesController controller = loader.getController();
+            controller.setAuthorizationService(services.authorization());
             controller.configure(services.products(), services.inventory(), services.customers(),
-                    services.sellers(), sales, adminSession());
+                    services.sellers(), sales, new IdentityTestFixture(services).issue(UserRole.ADMINISTRATOR).session());
             ((ComboBox<BeerProduct>) loader.getNamespace().get("productCombo")).setValue(product);
             ((ComboBox<SalePresentation>) loader.getNamespace().get("presentationCombo"))
                     .setValue(SalePresentation.UNIT);

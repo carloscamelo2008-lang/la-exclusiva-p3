@@ -1,6 +1,7 @@
 package com.laexclusiva.persistence.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +16,13 @@ import com.laexclusiva.model.SalePresentation;
 import com.laexclusiva.model.Seller;
 import com.laexclusiva.model.StockMovement;
 import com.laexclusiva.model.StockRequest;
+import com.laexclusiva.model.Permission;
+import com.laexclusiva.model.UserAccount;
+import com.laexclusiva.model.UserRole;
+import com.laexclusiva.repository.jdbc.UserRepositoryJdbc;
+import com.laexclusiva.security.PasswordHasher;
+import com.laexclusiva.service.AuthenticationService;
+import com.laexclusiva.service.AuthorizationService;
 import com.laexclusiva.repository.SaleRepository;
 import com.laexclusiva.repository.CustomerRepositoryInterface;
 import com.laexclusiva.repository.InventoryStockAdjuster;
@@ -49,6 +57,7 @@ import org.junit.jupiter.api.Test;
 /** Valida en PostgreSQL la unidad transaccional de ventas, inventario, movimientos y cartera. */
 class JdbcSalesWorkflowPostgresIntegrationTest {
     private final List<String> extraCustomerIds = new ArrayList<>();
+    private final List<Long> actorIds = new ArrayList<>();
     private JdbcConnectionProvider provider;
     private JdbcTransactionManager transactions;
     private ProductRepositoryJdbc products;
@@ -137,9 +146,100 @@ class JdbcSalesWorkflowPostgresIntegrationTest {
             for (String extraCustomerId : extraCustomerIds) {
                 delete(connection, "DELETE FROM customer WHERE id = ?", extraCustomerId);
             }
+            for (Long actorId : actorIds) {
+                delete(connection, "DELETE FROM user_account WHERE id = ?", actorId);
+            }
             if (sellerCreated) delete(connection, "DELETE FROM seller WHERE id = ?", sellerId);
             return null;
         }));
+    }
+
+    @Test
+    void concurrentSalesPersistDistinctActorsAndRetriesKeepHistoricalIdentity() throws Exception {
+        var users = new UserRepositoryJdbc(provider);
+        String password = UUID.randomUUID().toString();
+        var admin = new UserAccount(null, sellerId + "-admin", PasswordHasher.hash(password),
+                UserRole.ADMINISTRATOR, null);
+        var worker = new UserAccount(null, sellerId + "-worker", PasswordHasher.hash(password),
+                UserRole.WORKER, sellerId);
+        users.save(admin);
+        actorIds.add(admin.getId());
+        users.save(worker);
+        actorIds.add(worker.getId());
+        var authentication = new AuthenticationService(users);
+        var authorization = new AuthorizationService(authentication.sessions());
+        var adminSession = authentication.createSession(admin.getUsername(), password).orElseThrow();
+        var workerSession = authentication.createSession(worker.getUsername(), password).orElseThrow();
+        var disabledSession = authentication.createSession(worker.getUsername(), password).orElseThrow();
+        var protectedWorkflow = ((JdbcSalesWorkflow) workflow).requireAuthenticatedSales(authorization);
+        var legacyWorkflow = workflow(saleRepository);
+        var lines = List.of(new StockRequest(productId, SalePresentation.UNIT, 1));
+        String legacyKey = UUID.randomUUID().toString();
+        String adminKey = UUID.randomUUID().toString();
+        String workerKey = UUID.randomUUID().toString();
+        Sale legacy = legacyWorkflow.registerSale(lines, sellerId, customerId, BigDecimal.ZERO, legacyKey);
+
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        Sale adminSale;
+        Sale workerSale;
+        try {
+            var adminTask = pool.submit(() -> {
+                assertTrue(start.await(10, TimeUnit.SECONDS));
+                return authorization.execute(adminSession, Permission.REGISTER_SALE,
+                        () -> protectedWorkflow.registerSale(lines, sellerId, customerId, BigDecimal.ZERO, adminKey));
+            });
+            var workerTask = pool.submit(() -> {
+                assertTrue(start.await(10, TimeUnit.SECONDS));
+                return authorization.execute(workerSession, Permission.REGISTER_SALE,
+                        () -> protectedWorkflow.registerSale(lines, sellerId, customerId, BigDecimal.ZERO, workerKey));
+            });
+            start.countDown();
+            adminSale = adminTask.get(15, TimeUnit.SECONDS);
+            workerSale = workerTask.get(15, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(15, TimeUnit.SECONDS));
+        }
+        var restartedProvider = new JdbcConnectionProvider(DatabaseConfig.fromTestEnvironment());
+        var restarted = new SaleRepositoryJdbc(restartedProvider, new JdbcTransactionManager(restartedProvider));
+        assertEquals(admin.getId(), restarted.findById(adminSale.getId()).orElseThrow().getRegisteredByUserId());
+        Sale hydratedWorker = restarted.findById(workerSale.getId()).orElseThrow();
+        assertEquals(worker.getId(), hydratedWorker.getRegisteredByUserId());
+        assertEquals(sellerId, hydratedWorker.getSeller().getId());
+        assertTrue(hydratedWorker.getPayments().isEmpty());
+
+        var retry = authorization.execute(adminSession, Permission.REGISTER_SALE,
+                () -> protectedWorkflow.registerSale(lines, sellerId, customerId, BigDecimal.ZERO, workerKey));
+        assertEquals(workerSale.getId(), retry.getId());
+        assertEquals(worker.getId(), retry.getRegisteredByUserId());
+        var legacyRetry = authorization.execute(adminSession, Permission.REGISTER_SALE,
+                () -> protectedWorkflow.registerSale(lines, sellerId, customerId, BigDecimal.ZERO, legacyKey));
+        assertEquals(legacy.getId(), legacyRetry.getId());
+        assertNull(legacyRetry.getRegisteredByUserId());
+
+        int stock = inventories.findByProductId(productId).orElseThrow().totalUnits();
+        int movementCount = movements.findByProductId(productId).size();
+        BigDecimal balance = customers.findById(customerId).getBalance();
+        String rejectedKey = UUID.randomUUID().toString();
+        Runnable registerRejected = () -> protectedWorkflow.registerSale(
+                lines, sellerId, customerId, BigDecimal.ZERO, rejectedKey);
+        assertThrows(SecurityException.class, registerRejected::run);
+        authorization.execute(workerSession, Permission.REGISTER_SALE, () -> {
+            authentication.revoke(workerSession);
+            assertThrows(SecurityException.class, registerRejected::run);
+        });
+        authorization.execute(disabledSession, Permission.REGISTER_SALE, () -> {
+            provider.withConnection(connection -> {
+                delete(connection, "UPDATE user_account SET active = false WHERE id = ?", worker.getId());
+                return null;
+            });
+            assertThrows(SecurityException.class, registerRejected::run);
+        });
+        assertEquals(0, count("SELECT count(*) FROM sale WHERE idempotency_key = ?", rejectedKey));
+        assertEquals(stock, inventories.findByProductId(productId).orElseThrow().totalUnits());
+        assertEquals(movementCount, movements.findByProductId(productId).size());
+        assertEquals(balance, customers.findById(customerId).getBalance());
     }
 
     @Test
@@ -589,9 +689,9 @@ class JdbcSalesWorkflowPostgresIntegrationTest {
         });
     }
 
-    private static void delete(Connection connection, String sql, String id) throws SQLException {
+    private static void delete(Connection connection, String sql, Object id) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, id);
+            statement.setObject(1, id);
             statement.executeUpdate();
         }
     }

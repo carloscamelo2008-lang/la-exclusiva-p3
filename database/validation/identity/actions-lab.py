@@ -26,6 +26,7 @@ AUTHORIZED_BRANCHES = {
     "feature/jesus-db-deployment": "pr30-deployment",
     "feature/commercial-transformation": "pr31-commercial",
     "feature/commercial-reports": "pr33-reports",
+    "feature/sale-actor-persistence": "pr45-sale-actor",
     "feature/ui-individual-debts": "pr36-portfolio",
     "feature/jesus-general-obligations": "pr37-obligations",
     "feature/jesus-commercial-startup": "pr39-startup",
@@ -66,6 +67,25 @@ if event == "pull_request":
                 or payload["pull_request"]["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]
                 or payload["pull_request"]["head"]["repo"]["fork"] is not False))):
         raise SystemExit("La referencia de origen debe ser el HEAD actual de un PR del mismo repositorio.")
+if expected_authorization == "pr45-sale-actor":
+    if event != "pull_request":
+        raise SystemExit("H1 requiere un pull request de la rama autorizada.")
+    pr = payload["pull_request"]
+    source_head = ENV.get("LAB_SOURCE_HEAD", "")
+    if (payload.get("number") != 45 or pr.get("number") != 45
+            or pr.get("state") != "open" or pr["base"]["ref"] != "develop"
+            or pr["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]
+            or head["repo"].get("fork") is not False
+            or not re.fullmatch(r"[0-9a-f]{40}", source_head)
+            or ENV.get("GITHUB_REF") != "refs/pull/45/merge"
+            or any(ENV.get(key) for key in ("LAEXCLUSIVA_DB_URL", "LAEXCLUSIVA_TEST_DB_URL",
+                                            "LAEXCLUSIVA_DB_USER", "LAEXCLUSIVA_DB_PASSWORD"))):
+        raise SystemExit("H1 requiere el PR abierto del repositorio y credenciales del laboratorio.")
+    checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if checked_out != source_head:
+        raise SystemExit("El checkout no coincide con el HEAD del PR de H1.")
+    ENV.update(LAB_PR_NUMBER="45", LAB_VERIFIED_HEAD=checked_out,
+               LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
 if expected_authorization == "pr36-portfolio":
@@ -312,7 +332,15 @@ def java_tests(cycle):
         if expected_authorization == "pr41-line-items":
             assert any(case.get("name") == "accountStatementDoesNotReplacePersistedLineValuesWithCatalogEdits"
                        for case in cases), "Falta la prueba de líneas históricas del estado de cuenta."
+    if expected_authorization == "pr45-sale-actor" and scenario == "application":
+        assert "IdentityApplicationPostgresIntegrationTest" in executed
+        actor_report = next(file for file in suites if file.name.endswith(".JdbcSalesWorkflowPostgresIntegrationTest.xml"))
+        cases = ET.parse(actor_report).getroot().findall("testcase")
+        assert any(case.get("name") == "concurrentSalesPersistDistinctActorsAndRetriesKeepHistoricalIdentity"
+                   for case in cases), "Falta la prueba PostgreSQL del actor de venta."
     if scenario == "commercial":
+        if expected_authorization == "pr45-sale-actor":
+            assert "PostgresStartupVerifierIntegrationTest" in executed
         assert totals["tests"] == 4, "Deben ejecutarse la verificación comercial y el alta inicial."
     assert code == 0 and "BUILD SUCCESS" in output.stdout
     (EVIDENCE / "surefire-reports").rename(EVIDENCE / (cycle + "-surefire"))
@@ -448,7 +476,7 @@ def main():
                        "V110__customer_phone_uniqueness.sql", "V111__customer_credit_limit.sql",
                        "V112__audit_actors_and_payment_methods.sql", "V113__retire_customer_credit_limit.sql",
                        "V114__product_image_reference.sql", "V115__individual_general_obligations.sql",
-                       "V116__sale_line_historical_product_name.sql")
+                       "V116__sale_line_historical_product_name.sql", "V117__sale_registered_by_user_id.sql")
     application_sql = (LAB / "application.psql").read_text(encoding="utf-8")
     applied = tuple(re.findall(r"^\\ir ../../migrations/(V[^\s]+\.sql)$", application_sql, re.MULTILINE))
     assert applied == migration_names, "La secuencia SQL no coincide con las migraciones esperadas."
@@ -457,6 +485,14 @@ def main():
         report["migrations"][name] = hashlib.sha256((ROOT / "database/migrations" / name).read_bytes()).hexdigest()
     if expected_authorization == "financial-acceptance":
         run_financial_acceptance()
+        report["completed"] = True
+        return
+    if expected_authorization == "pr45-sale-actor":
+        run_application()
+        start("commercial")
+        save("commercial-schema.log", psql(["database/deployment/install.psql"]).stdout)
+        java_tests("commercial")
+        cleanup()
         report["completed"] = True
         return
     if expected_authorization in STATEMENT_PRS:
@@ -533,7 +569,7 @@ finally:
                 else:
                     application = next(c for c in report["cycles"] if c["scenario"] == "application")
                     print(f"Aplicacion: {application['suites']} suites y {application['java']['tests']} pruebas PostgreSQL.", flush=True)
-                if expected_authorization in STATEMENT_PRS:
+                if expected_authorization in STATEMENT_PRS or expected_authorization == "pr45-sale-actor":
                     print("Laboratorio completado y destruido.", flush=True)
                 elif expected_authorization != "financial-acceptance":
                     print("Laboratorio completado y destruido; recuperación aprobada.", flush=True)

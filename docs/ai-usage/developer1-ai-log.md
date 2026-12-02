@@ -77,3 +77,23 @@ Registro retrospectivo preparado el 22 de noviembre de 2026 a partir de las cons
 - **Resumen de la sugerencia recibida** — Habilitar la suite solo para `la_exclusiva_test` con V004 instalada. Usar dos conexiones y observar el bloqueo con `pg_blocking_pids(...)`. Limpiar con `DELETE` en orden inverso de claves foráneas.
 - **Qué revisé, acepté, modifiqué o descarté** — Publiqué la suite con seis casos. Mantuve la instalación de V004 fuera de las pruebas y la limpieza acotada al proveedor y los productos creados por cada caso.
 - **Evidencia de verificación** — Diff de `40838d3`. En la preparación, Codex compiló con Java 17 y comprobó la omisión de los seis casos cuando faltaba la URL de pruebas. Después ejecutamos la suite contra `la_exclusiva_test`. El reporte Surefire de `PurchaseWorkflowPostgresIntegrationTest` registra seis casos ejecutados, cero fallos, cero errores y cero omitidos. Los cinco reportes del módulo suman 24 de 24 pruebas aprobadas. Informé 292 de 293 pruebas aprobadas en la suite global. El único error fue ajeno al módulo y se reportó en `FinancialOperationsPostgresIntegrationTest:208`, por «La fecha del movimiento no es válida».
+
+### H1 / J1 — Identidad persistente del responsable de venta
+
+- **Fecha** - 2026-12-01.
+- **Herramienta utilizada** - ChatGPT (Codex).
+- **Fase, tarea y rama de Git relacionada** - Cierre H1 / J1 en `feature/sale-actor-persistence`, desde `b1706146`.
+- **Objetivo de la consulta** - Registrar qué cuenta autenticada creó la venta, conservar la asignación del vendedor y mantener la compatibilidad con las ventas históricas y los reintentos.
+- **Resumen de la sugerencia recibida** - Agregar la FK nullable en V117, revalidar la sesión al entrar al flujo, guardar el actor en la cabecera y comprobarlo al reconstruir la venta. Mantener el actor fuera de la huella idempotente.
+- **Qué revisé, acepté, modifiqué o descarté** - El alcance y el contrato de H1 se confirmaron antes de la implementación, según la solicitud. Codex aplicó los cambios y adaptó los fixtures de ventas para usar la autoridad de su aplicación. La revisión humana del diff queda pendiente.
+- **Evidencia de verificación** - En memoria y con dobles JDBC, la ejecución focalizada en Java 17 registró 60 casos, sin fallos ni omisiones. La suite se volvió a ejecutar desde el directorio de trabajo de `develop` con `mvn -o test-compile test`. Surefire registró 1054 casos, con 0 fallos, 0 errores y 83 omitidos. `git diff --check` pasó. En PostgreSQL 18.6 monousuario, Codex ejecutó el SQL de `install.psql` y `application.psql` con sus inclusiones expandidas. Verificó el registro V117, la FK con `ON DELETE RESTRICT`, el actor nulo para una venta anterior a la migración y el rechazo de un actor inexistente. Las conexiones locales fueron denegadas, por lo que las regresiones JDBC con cuentas reales y sesiones concurrentes quedan pendientes de ejecución en el laboratorio de CI.
+
+### PR #45 - Compatibilidad con develop y documentación de V117
+
+- **Fecha** - 2026-12-02.
+- **Herramienta utilizada** - ChatGPT (Codex).
+- **Fase, tarea y rama de Git relacionada** - Revisión de H1 en `feature/sale-actor-persistence` tras la integración de `8352fffc` (PR #44).
+- **Objetivo de la consulta** - Comprobar la compatibilidad de ventas con JavaFX, Cartera y PDF y actualizar el esquema documentado.
+- **Resumen de la sugerencia recibida** - Revisar el vendedor asignado y el actor de sesión en sus puntos de integración, documentar las 21 migraciones vigentes y ensayar V117 sobre una copia aislada de V116.
+- **Qué revisé, acepté, modifiqué o descarté** - Codex revisó los contratos y actualizó las cuatro guías. Esta revisión se limitó a documentación y dejó la revisión humana del diff pendiente.
+- **Evidencia de verificación** - Maven compiló con Java 17 y ejecutó 239 pruebas de contrato, ventas, JavaFX, Cartera y PDF con 0 fallos, 0 errores y 0 omitidas. `git diff --check` pasó. La validación contra PostgreSQL real queda pendiente.

@@ -42,7 +42,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
         IdempotentSaleRepository {
 
     private static final String SALE_SELECT = """
-            SELECT s.id AS sale_id, s.created_at, se.id AS seller_id, se.name AS seller_name,
+            SELECT s.id AS sale_id, s.created_at, s.registered_by_user_id, se.id AS seller_id, se.name AS seller_name,
                    se.phone AS seller_phone, se.address AS seller_address, se.active AS seller_active,
                    c.id AS customer_id, c.name AS customer_name, c.phone AS customer_phone,
                    c.address AS customer_address, c.balance AS customer_balance
@@ -138,8 +138,9 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
         requireFingerprint(fingerprint);
         return transactionManager.inTransaction(() -> connectionProvider.withConnection(connection -> {
             String sql = """
-                    INSERT INTO sale (id, created_at, seller_id, customer_id, idempotency_key, request_fingerprint)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO sale (id, created_at, seller_id, customer_id, idempotency_key, request_fingerprint,
+                        registered_by_user_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (idempotency_key) DO NOTHING
                     """;
             int inserted;
@@ -151,6 +152,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
                 else statement.setString(4, sale.getCustomer().getId());
                 statement.setString(5, idempotencyKey);
                 statement.setString(6, fingerprint);
+                statement.setObject(7, sale.getRegisteredByUserId(), java.sql.Types.BIGINT);
                 inserted = statement.executeUpdate();
             }
             if (inserted == 0) {
@@ -321,8 +323,9 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
     private static void insertSale(Connection connection, Sale sale, String idempotencyKey,
                                    String fingerprint) throws SQLException {
         String sql = """
-                INSERT INTO sale (id, created_at, seller_id, customer_id, idempotency_key, request_fingerprint)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO sale (id, created_at, seller_id, customer_id, idempotency_key, request_fingerprint,
+                        registered_by_user_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, sale.getId());
@@ -336,6 +339,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
             }
             statement.setString(5, idempotencyKey);
             statement.setString(6, fingerprint);
+            statement.setObject(7, sale.getRegisteredByUserId(), java.sql.Types.BIGINT);
             try {
                 requireOneRow(statement.executeUpdate(), "No se insertó la cabecera de la venta.");
             } catch (SQLException failure) {
@@ -516,7 +520,8 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
                     resultSet.getString("customer_name"), resultSet.getString("customer_phone"),
                     resultSet.getString("customer_address"), resultSet.getBigDecimal("customer_balance"));
             return new Header(resultSet.getString("sale_id"),
-                    resultSet.getObject("created_at", LocalDateTime.class), seller, customer);
+                    resultSet.getObject("created_at", LocalDateTime.class), seller, customer,
+                    resultSet.getObject("registered_by_user_id", Long.class));
         } catch (IllegalArgumentException failure) {
             throw new JdbcPersistenceException("La cabecera o las entidades asociadas contienen datos inválidos.",
                     failure);
@@ -533,7 +538,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
     private static Sale reconstitute(Header header, List<SaleLine> lines, List<SalePayment> payments) {
         try {
             return Sale.reconstitute(header.id(), header.createdAt(), header.seller(), header.customer(),
-                    lines, payments);
+                    lines, payments, header.registeredByUserId());
         } catch (IllegalArgumentException failure) {
             throw new JdbcPersistenceException(
                     "La venta persistida " + header.id() + " no cumple las invariantes del modelo.", failure);
@@ -710,6 +715,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
         }
     }
 
-    private record Header(String id, LocalDateTime createdAt, Seller seller, Customer customer) { }
+    private record Header(String id, LocalDateTime createdAt, Seller seller, Customer customer,
+                          Long registeredByUserId) { }
 
 }

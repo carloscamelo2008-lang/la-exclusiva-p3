@@ -113,7 +113,7 @@ class IdentityValidationPlanTest {
     }
 
     @Test
-    void commercialInstallerAppliesAndRegistersTheTwentyMigrationsThroughV116() throws Exception {
+    void commercialInstallerAppliesAndRegistersTheTwentyOneMigrationsThroughV117() throws Exception {
         String installer = Files.readString(Path.of("database/deployment/install.psql")).replace("\r\n", "\n");
         List<String> expected = List.of(
                 "V001|V001__initial_schema.sql", "V004|V004__purchase_orders.sql",
@@ -126,7 +126,8 @@ class IdentityValidationPlanTest {
                 "V110|V110__customer_phone_uniqueness.sql", "V111|V111__customer_credit_limit.sql",
                 "V112|V112__audit_actors_and_payment_methods.sql",
                 "V113|V113__retire_customer_credit_limit.sql", "V114|V114__product_image_reference.sql",
-                "V115|V115__individual_general_obligations.sql", "V116|V116__sale_line_historical_product_name.sql");
+                "V115|V115__individual_general_obligations.sql", "V116|V116__sale_line_historical_product_name.sql",
+                "V117|V117__sale_registered_by_user_id.sql");
         Matcher apply = Pattern.compile("^\\\\ir ../migrations/(V[^\\s]+\\.sql)$", Pattern.MULTILINE)
                 .matcher(installer);
         List<String> applied = applyResults(apply);
@@ -142,6 +143,26 @@ class IdentityValidationPlanTest {
                 .toList();
         assertEquals(expectedApplied, applied);
         assertEquals(expected, registered);
+    }
+
+    @Test
+    void saleActorLabRequiresPullRequest45AndVerifiedHead() throws Exception {
+        String workflow = Files.readString(Path.of(".github/workflows/identity-postgres.yml"));
+        String lab = asset("actions-lab.py");
+        String runner = asset("run-java.sh");
+        assertTrue(workflow.contains("github.event.pull_request.head.ref == 'feature/sale-actor-persistence'"));
+        assertTrue(workflow.contains("github.event.pull_request.base.repo.full_name == github.repository) && 'pr45-sale-actor'"));
+        assertTrue(lab.contains("\"feature/sale-actor-persistence\": \"pr45-sale-actor\""));
+        assertTrue(lab.contains("checked_out != source_head"));
+        assertTrue(workflow.contains("github.event.pull_request.number == 45 && github.ref == 'refs/pull/45/merge'"));
+        assertTrue(lab.contains("payload.get(\"number\") != 45 or pr.get(\"number\") != 45"));
+        assertTrue(lab.contains("LAB_PR_NUMBER=\"45\""));
+        assertTrue(lab.contains("concurrentSalesPersistDistinctActorsAndRetriesKeepHistoricalIdentity"));
+        assertTrue(runner.contains("IdentityApplicationPostgresIntegrationTest"));
+        assertTrue(runner.contains("PostgresStartupVerifierIntegrationTest"));
+        assertTrue(runner.contains("-Dlaexclusiva.test.postgres.commercialDeployment=true"));
+        assertTrue(runner.contains("feature/sale-actor-persistence:pr45-sale-actor"));
+        assertTrue(runner.contains("JdbcSalesWorkflowPostgresIntegrationTest"));
     }
 
     private static List<String> applyResults(Matcher matcher) {

@@ -16,6 +16,7 @@ public final class Sale {
     private final String id;
     private final LocalDateTime createdAt;
     private final Seller seller;
+    private final Long registeredByUserId;
     private final Customer customer;
     private final List<SaleLine> lines;
     private final List<SalePayment> payments = new ArrayList<>();
@@ -46,6 +47,12 @@ public final class Sale {
 
     public Sale(LocalDateTime createdAt, Seller seller, Customer customer,
                 List<SaleLine> lines, BigDecimal initialPayment, Long receivedByUserId, PaymentMethod paymentMethod) {
+        this(createdAt, seller, customer, lines, initialPayment, receivedByUserId, paymentMethod, null);
+    }
+
+    public Sale(LocalDateTime createdAt, Seller seller, Customer customer, List<SaleLine> lines,
+                BigDecimal initialPayment, Long receivedByUserId, PaymentMethod paymentMethod,
+                Long registeredByUserId) {
         if (createdAt == null) {
             throw new IllegalArgumentException("La fecha y hora de la venta son obligatorias.");
         }
@@ -81,6 +88,7 @@ public final class Sale {
         this.id = "SALE-" + UUID.randomUUID().toString().toUpperCase();
         this.createdAt = createdAt;
         this.seller = copySeller(seller);
+        this.registeredByUserId = registeredByUserId;
         this.customer = customer == null ? null : customer.copy();
         this.lines = lineSnapshot;
         if (initialPayment.compareTo(BigDecimal.ZERO) > 0) {
@@ -89,10 +97,11 @@ public final class Sale {
     }
 
     private Sale(String id, LocalDateTime createdAt, Seller seller, Customer customer,
-                 List<SaleLine> lines, List<SalePayment> payments) {
+                 List<SaleLine> lines, List<SalePayment> payments, Long registeredByUserId) {
         this.id = id;
         this.createdAt = createdAt;
         this.seller = copySeller(seller);
+        this.registeredByUserId = registeredByUserId;
         this.customer = customer == null ? null : customer.copy();
         this.lines = lines.stream().map(SaleLine::copy).toList();
         this.payments.addAll(payments);
@@ -114,6 +123,11 @@ public final class Sale {
      */
     public static Sale reconstitute(String id, LocalDateTime createdAt, Seller seller, Customer customer,
                                     List<SaleLine> lines, List<SalePayment> payments) {
+        return reconstitute(id, createdAt, seller, customer, lines, payments, null);
+    }
+
+    public static Sale reconstitute(String id, LocalDateTime createdAt, Seller seller, Customer customer,
+                                    List<SaleLine> lines, List<SalePayment> payments, Long registeredByUserId) {
         if (id == null || id.isBlank() || id.length() > 48) {
             throw new IllegalArgumentException("El identificador persistido de la venta no es válido.");
         }
@@ -142,7 +156,7 @@ public final class Sale {
         if (paid.compareTo(total) < 0 && customer == null) {
             throw new IllegalArgumentException("La venta persistida requiere cliente si conserva saldo pendiente.");
         }
-        return new Sale(id, createdAt, seller, customer, lineSnapshot, paymentSnapshot);
+        return new Sale(id, createdAt, seller, customer, lineSnapshot, paymentSnapshot, registeredByUserId);
     }
 
     private static Seller copySeller(Seller seller) {
@@ -170,6 +184,14 @@ public final class Sale {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    /**
+     * Identifica al usuario autenticado que registró la venta ({@code sale.registered_by_user_id}).
+     * El vendedor asignado se guarda en {@code sale.seller_id}. Las ventas históricas pueden devolver null.
+     */
+    public Long getRegisteredByUserId() {
+        return registeredByUserId;
     }
 
     public Seller getSeller() {
@@ -227,7 +249,7 @@ public final class Sale {
      * @return copia de esta venta
      */
     public Sale copy() {
-        return new Sale(id, createdAt, seller, customer, lines, payments);
+        return new Sale(id, createdAt, seller, customer, lines, payments, registeredByUserId);
     }
 
     /**

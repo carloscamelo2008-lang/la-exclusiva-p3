@@ -358,7 +358,7 @@ class VisualRefreshTest {
             services.customers().registerCustomer("QA-PORTFOLIO", "Cliente QA visual", "3000000001", "Dirección QA", java.math.BigDecimal.valueOf(10_000_000));
             var product = services.products().findById("COSTENITA_175");
             services.inventory().addStock(product.getId(), 0, 2, "Fixture temporal de cartera");
-            var identityFixture = new com.laexclusiva.testutil.IdentityTestFixture();
+            var identityFixture = new com.laexclusiva.testutil.IdentityTestFixture(services);
             var testAuthorization = identityFixture.authorization();
             var testAdmin = identityFixture.issue(com.laexclusiva.model.UserRole.ADMINISTRATOR).session();
             var sale = testAuthorization.execute(testAdmin, com.laexclusiva.model.Permission.REGISTER_SALE, () -> services.sales().registerSale(java.util.List.of(new com.laexclusiva.model.StockRequest(

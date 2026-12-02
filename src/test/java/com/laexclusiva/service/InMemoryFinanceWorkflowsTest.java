@@ -33,7 +33,7 @@ class InMemoryFinanceWorkflowsTest {
 
         services.generalDebt().registerDebt("C-MEM-1", new BigDecimal("30.00"), "Ajuste",
                 "Deuda general inicial", "general-debt-1");
-        var identityFixture = new com.laexclusiva.testutil.IdentityTestFixture();
+        var identityFixture = new com.laexclusiva.testutil.IdentityTestFixture(services);
         var testAuthorization = identityFixture.authorization();
         var testAdmin = identityFixture.issue(com.laexclusiva.model.UserRole.ADMINISTRATOR).session();
         Sale sale = testAuthorization.execute(testAdmin, com.laexclusiva.model.Permission.REGISTER_SALE, () -> services.sales().registerSale(

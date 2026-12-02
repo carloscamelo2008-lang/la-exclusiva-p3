@@ -119,17 +119,25 @@ public class AuthorizationService {
         return principal.userId();
     }
 
-    static void requireSaleSeller(String sellerId, boolean requireActor) {
-        AuthenticatedPrincipal principal = operationActor();
-        if (principal == null) {
-            if (requireActor) throw new SecurityException("Se requiere una sesión autorizada para registrar ventas.");
-            return;
+    /** Devuelve la identidad vigente del usuario autorizado para registrar la venta. */
+    public long requireSaleRegistration(String sellerId) {
+        requireSessionAuthority();
+        Operation operation = operationActor.get();
+        if (operation == null || operation.authority() != this) {
+            throw new SecurityException("Se requiere una sesión autorizada para registrar ventas.");
         }
+        AuthenticatedPrincipal principal = currentPrincipal(operation.session());
         if (!principal.role().hasPermission(Permission.REGISTER_SALE)
                 || (!principal.role().hasPermission(Permission.REGISTER_SALE_FOR_OTHERS)
-                    && !java.util.Objects.equals(principal.sellerId(), sellerId))) {
+                    && (sellerId == null || !sellerId.equals(principal.sellerId())))) {
             throw new SecurityException("La venta debe registrarse con el vendedor asignado a la sesión.");
         }
+        return principal.userId();
+    }
+
+    static Long saleRegistrationActor(String sellerId) {
+        Operation operation = operationActor.get();
+        return operation == null ? null : operation.authority().requireSaleRegistration(sellerId);
     }
 
     /**

@@ -289,7 +289,7 @@ class FinancialControllersTest {
             product.definePrice(SalePresentation.FULL_BASKET, new BigDecimal("900.00"));
             services.products().register(product);
             services.inventory().addStock(product.getId(), 0, 2, "Fixture visual ficticio");
-            var identityFixture = new com.laexclusiva.testutil.IdentityTestFixture();
+            var identityFixture = new com.laexclusiva.testutil.IdentityTestFixture(services);
             var testAuthorization = identityFixture.authorization();
             var testAdmin = identityFixture.issue(com.laexclusiva.model.UserRole.ADMINISTRATOR).session();
             var sale = testAuthorization.execute(testAdmin, com.laexclusiva.model.Permission.REGISTER_SALE, () -> services.sales().registerSale(List.of(

@@ -1,12 +1,12 @@
-# Despliegue de V110–V116
+# Despliegue de V110–V117
 
 ## Instalación desde cero
 
 `database/deployment/install.psql` requiere un esquema `public` vacío y el rol
 dueño/instalador con permisos de DDL. Ejecuta el comando documentado en
 [PostgreSQL y JDBC](../README.md#instalación-comercial-y-rol-aplicativo).
-El orden es `V001 → V004 → V002 → V100 … V112 → V113 → V114 → V115 → V116`. El instalador
-registra las 20 versiones en `public.schema_migration` tras aplicar todas
+El orden es `V001 → V004 → V002 → V100 … V112 → V113 → V114 → V115 → V116 → V117`. El instalador
+registra las 21 versiones en `public.schema_migration` tras aplicar todas
 las migraciones. `ON_ERROR_STOP` detiene la ejecución ante errores; las
 migraciones tienen transacciones individuales, por lo que un fallo puede dejar
 cambios previos confirmados y sin historial final. Conserva el diagnóstico y
@@ -25,9 +25,9 @@ mvn "-Dlaexclusiva.test.postgres.commercialDeployment=true" "-Dtest=PostgresStar
 
 El laboratorio de GitHub Actions de PR #30 y el escenario comercial autorizado
 del PR #31 aprovisionan clústeres efímeros aislados, aplican el instalador y
-exigen que las tres pruebas del verificador se ejecuten sin omisiones. El
-escenario también comprueba las 20 migraciones hasta V116. Para reproducirlo
-localmente, usa un clúster de ensayo con autenticación por contraseña (SCRAM),
+exigen que las tres pruebas del verificador se ejecuten sin omisiones. En esa etapa, el
+escenario comprobó las 20 migraciones hasta V116. El instalador vigente aplica
+21 migraciones hasta V117. Para probarlo localmente, usa un clúster de ensayo con autenticación por contraseña (SCRAM),
 una base vacía y el mismo instalador. Dos pruebas aíslan los permisos mediante
 `SET LOCAL ROLE` y rollback.
 El smoke test crea un rol temporal con `LOGIN` y privilegios mínimos,
@@ -193,3 +193,15 @@ operación y genera otra para una operación nueva.
 Aplica V116 después de V115. La columna nullable `sale_line.historical_product_name`
 conserva el nombre capturado al vender. Las filas existentes quedan con `NULL` y
 conservan su `product_id`. El instalador registra V116 en `schema_migration`.
+
+## Identidad persistente de quien registra la venta (V117)
+
+[`V117__sale_registered_by_user_id.sql`](V117__sale_registered_by_user_id.sql) es
+la versión final del esquema vigente y se aplica después de V116. Añade
+`public.sale.registered_by_user_id` como `BIGINT` nullable con una clave foránea
+a `public.user_account(id)` y `ON DELETE RESTRICT`. El campo conserva la cuenta
+autenticada que registró la venta. `sale.seller_id` identifica al vendedor
+asignado. Las ventas anteriores mantienen `NULL` sin reasignación de actores.
+El instalador registra V117 en `public.schema_migration`. Para ensayar una
+actualización de una base existente, sigue el
+[procedimiento incremental controlado](../../docs/operational-backup-restore.md#ensayo-incremental-de-v116-a-v117).

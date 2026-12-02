@@ -37,7 +37,7 @@ El punto de entrada predeterminado inicia JavaFX:
 mvn exec:java
 ```
 
-Configura `LAEXCLUSIVA_DB_URL`, `LAEXCLUSIVA_DB_USER` y `LAEXCLUSIVA_DB_PASSWORD` antes de abrir la aplicación. El arranque comercial exige PostgreSQL con un destino único en `localhost` o `127.0.0.1`, una URL sin parámetros y un esquema verificado hasta V116. Si la verificación falla, la pantalla de arranque ofrece **Reintentar** y **Salir**. En una base sin cuentas, el asistente solicita usuario, contraseña y confirmación antes de mostrar el login. Una cuenta desactivada también impide reabrir el alta inicial.
+Configura `LAEXCLUSIVA_DB_URL`, `LAEXCLUSIVA_DB_USER` y `LAEXCLUSIVA_DB_PASSWORD` antes de abrir la aplicación. El arranque comercial exige PostgreSQL con un destino único en `localhost` o `127.0.0.1`, una URL sin parámetros y un esquema verificado hasta V117. Si la verificación falla, la pantalla de arranque ofrece **Reintentar** y **Salir**. En una base sin cuentas, el asistente solicita usuario, contraseña y confirmación antes de mostrar el login. Una cuenta desactivada también impide reabrir el alta inicial.
 
 Las fotografías opcionales se almacenan fuera de PostgreSQL en `%USERPROFILE%\La Exclusiva\Productos` (`LAEXCLUSIVA_PRODUCT_IMAGES_DIR`). Los informes PDF se guardan en `%USERPROFILE%\La Exclusiva\Reportes` (`LAEXCLUSIVA_REPORTS_DIR`). Ambas carpetas deben incluirse en el respaldo; el arranque no aplica V113/V114.
 

@@ -37,7 +37,7 @@ class InMemorySalesWorkflowIdempotencyTest {
         services.customers().registerCustomer(customerId, "Cliente", "3000000002", "Dirección", total);
         services.inventory().addStock(product.getId(), 0, 2, "Fixture unitario");
         var request = List.of(new StockRequest(product.getId(), SalePresentation.UNIT, 1));
-        var fixture = new IdentityTestFixture();
+        var fixture = new IdentityTestFixture(services);
         var admin = fixture.issue(UserRole.ADMINISTRATOR).session();
         var sales = services.sales();
 
@@ -95,7 +95,7 @@ class InMemorySalesWorkflowIdempotencyTest {
         List<StockRequest> request = List.of(new StockRequest(product.getId(), SalePresentation.UNIT, 1));
         String key = "memory-sale-key";
 
-        var identityFixture = new com.laexclusiva.testutil.IdentityTestFixture();
+        var identityFixture = new com.laexclusiva.testutil.IdentityTestFixture(services);
 
         var testAuthorization = identityFixture.authorization();
 
@@ -112,6 +112,14 @@ class InMemorySalesWorkflowIdempotencyTest {
                 product.priceFor(SalePresentation.UNIT), key));
 
         assertEquals(first.getId(), replay.getId());
+        assertEquals(testAdmin.getAuthenticatedUserId(), first.getRegisteredByUserId());
+        assertEquals(first.getRegisteredByUserId(), replay.getRegisteredByUserId());
+        assertEquals(first.getRegisteredByUserId(), services.sales().findById(first.getId()).getRegisteredByUserId());
+        var foreignIdentity = new IdentityTestFixture();
+        var foreignAdmin = foreignIdentity.issue(UserRole.ADMINISTRATOR).session();
+        assertThrows(SecurityException.class, () -> foreignIdentity.authorization().execute(
+                foreignAdmin, Permission.REGISTER_SALE, () -> services.sales().registerSale(
+                        request, seller.getId(), null, product.priceFor(SalePresentation.UNIT), key)));
         assertEquals(1, services.sales().listAll().size());
         assertEquals(1, services.inventory().getStock(product.getId()).totalUnits());
         assertThrows(IllegalArgumentException.class, () -> testAuthorization.execute(testAdmin, com.laexclusiva.model.Permission.REGISTER_SALE, () -> services.sales().registerSale(
