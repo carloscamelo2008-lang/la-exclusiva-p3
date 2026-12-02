@@ -315,7 +315,7 @@ try {
     }
     Invoke-Case 'restauración segura es simulable sin arrancar Docker' {
         $scriptPath = Join-Path $PSScriptRoot '..\New-LaExclusivaBackup.ps1'
-        $pwshPath = (Get-Command pwsh -CommandType Application -ErrorAction Stop).Source
+        $pwshPath = (Get-Command pwsh -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
         $output = @(& $pwshPath -NoLogo -NoProfile -File $scriptPath -DatabaseName 'la_exclusiva_test' -ConfirmDatabaseName 'la_exclusiva_test' -MaintenanceWindowConfirmed -WhatIf 2>&1)
         Assert-Equal $LASTEXITCODE 0 'La simulación termina correctamente'
         Assert-True (($output -join ' ') -match 'no se conectó') 'La simulación declara que no se conectó'
