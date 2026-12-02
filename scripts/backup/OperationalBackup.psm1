@@ -705,7 +705,7 @@ function Get-BackupPsqlOutput {
 
 function Get-BackupDatabaseSnapshot {
     param([string]$PsqlPath, [string]$HostName, [int]$Port, [string]$User, [string]$Database)
-    $connectionSql = "SELECT current_database() || '|' || COALESCE(inet_server_addr()::text, '') || '|' || COALESCE(inet_server_port()::text, '') || '|' || current_setting('server_version_num');"
+    $connectionSql = "SELECT current_database() || '|' || COALESCE(host(inet_server_addr()), '') || '|' || COALESCE(inet_server_port()::text, '') || '|' || current_setting('server_version_num');"
     $connection = Get-BackupPsqlOutput -PsqlPath $PsqlPath -HostName $HostName -Port $Port -User $User -Database $Database -Sql $connectionSql -Operation 'Validación del destino PostgreSQL'
     if ($connection.Count -ne 1) { throw 'No se pudo identificar el servidor y la base de destino.' }
     $fields = $connection[0].Split('|')
