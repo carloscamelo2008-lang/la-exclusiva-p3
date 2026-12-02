@@ -9,6 +9,9 @@ import java.awt.Color;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import com.laexclusiva.model.CustomerAccountStatement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +41,24 @@ public final class AccountStatementPdfGenerator {
 
     public byte[] generate(AccountStatementData data) {
         if (data == null) throw new IllegalArgumentException("Los datos del estado de cuenta son obligatorios.");
+        return render(data.generatedDate(), "Cliente: " + data.customer().getName() + " (" + data.customer().getId() + ")", rows(data));
+    }
+
+    /**
+     * Presenta una sola instantánea autorizada, sin releer ni conciliar datos financieros.
+     * @param data estado consolidado vigente
+     * @param information metadatos informativos autorizados del mismo cliente
+     * @return documento informativo en PDF
+     * @throws IllegalArgumentException si los clientes no coinciden
+     */
+    public byte[] generate(CustomerAccountStatement data, StatementInformation information) {
+        if (data == null || information == null || !data.customerId().equals(information.customerId()))
+            throw new IllegalArgumentException("La información debe corresponder al mismo cliente.");
+        return render(data.generatedAt().atZone(ZoneId.of("America/Bogota")).toLocalDate(),
+                "Cliente: " + data.customerName() + " (" + data.customerId() + ")", consolidatedRows(data, information));
+    }
+
+    private byte[] render(LocalDate generatedDate, String customer, List<Row> rows) {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             PDImageXObject logo;
             try (var image = AccountStatementPdfGenerator.class.getResourceAsStream(
@@ -48,20 +69,23 @@ public final class AccountStatementPdfGenerator {
             PDPageContentStream stream = null;
             float y = 0;
             String section = "";
+            String saleReference = "";
             try {
-                for (Row row : rows(data)) {
+                for (Row row : rows) {
+                    if (row.heading()) saleReference = "";
+                    if (row.highlight() && row.text().startsWith("Venta "))
+                        saleReference = row.text().substring(0, row.text().indexOf(" | ") < 0 ? row.text().length() : row.text().indexOf(" | "));
                     PDType1Font font = row.heading() || row.highlight() ? bold : regular;
                     float size = row.heading() ? 11 : 10;
                     List<String> lines = wrap(pdfText(row.text()), font, size, WIDTH - 24);
                     // Reserve a following line for headings; long paragraphs can continue on the next page.
-                    float needed = row.heading() ? 48 : 22;
+                    float needed = row.heading() ? 48 : row.highlight() && row.text().startsWith("Venta ") ? 60 : 22;
                     if (stream == null || y - needed < BOTTOM) {
                         if (stream != null) stream.close();
-                        stream = newPage(document, data, logo);
-                        y = CONTENT_TOP;
+                        stream = newPage(document, generatedDate, customer, logo);
+                        y = contentTop(customer);
                         if (!section.isEmpty() && !row.heading()) {
-                            text(stream, section + " (continuación)", LEFT + 12, y, bold, 10, BLUE);
-                            y -= 28;
+                            y = continuation(stream, section, saleReference, y);
                         }
                     }
                     if (row.heading()) section = row.text();
@@ -69,10 +93,9 @@ public final class AccountStatementPdfGenerator {
                     for (String line : lines) {
                         if (y - 18 < BOTTOM) {
                             stream.close();
-                            stream = newPage(document, data, logo);
-                            y = CONTENT_TOP;
-                            text(stream, section + " (continuación)", LEFT + 12, y, bold, 10, BLUE);
-                            y -= 28;
+                            stream = newPage(document, generatedDate, customer, logo);
+                            y = contentTop(customer);
+                            y = continuation(stream, section, saleReference, y);
                         }
                         if (row.heading() || row.highlight()) {
                             stream.setNonStrokingColor(row.heading() ? BLUE : PALE);
@@ -96,7 +119,6 @@ public final class AccountStatementPdfGenerator {
                     footer.lineTo(LEFT + WIDTH, 91);
                     footer.stroke();
                     text(footer, NOTICE, LEFT, 74, regular, 8, INK);
-                    text(footer, "Este documento no es factura electronica DIAN ni comprobante fiscal.", LEFT, 61, regular, 8, INK);
                     text(footer, "Página " + (index + 1) + " de " + count, LEFT, 48, regular, 8, INK);
                 }
             }
@@ -107,7 +129,7 @@ public final class AccountStatementPdfGenerator {
         }
     }
 
-    private PDPageContentStream newPage(PDDocument document, AccountStatementData data, PDImageXObject logo) throws IOException {
+    private PDPageContentStream newPage(PDDocument document, LocalDate generatedDate, String customer, PDImageXObject logo) throws IOException {
         PDPage page = new PDPage(PDRectangle.A4);
         document.addPage(page);
         var stream = new PDPageContentStream(document, page);
@@ -124,11 +146,29 @@ public final class AccountStatementPdfGenerator {
         stream.setNonStrokingColor(GOLD);
         stream.addRect(LEFT, 750, 76, 3);
         stream.fill();
-        text(stream, "Generado: " + data.generatedDate() + " | " + data.generatedDate().format(
+        text(stream, "Generado: " + generatedDate + " | " + generatedDate.format(
                 DateTimeFormatter.ofPattern("d 'de' MMMM 'de' uuuu", Locale.forLanguageTag("es-CO"))),
                 LEFT, 715, regular, 9, INK);
         text(stream, "Información de cartera | Valores en pesos colombianos (COP)", LEFT, 696, regular, 9, INK);
+        float customerY = 674;
+        for (String line : wrap(pdfText(customer), regular, 10, WIDTH)) {
+            text(stream, line, LEFT, customerY, regular, 10, INK);
+            customerY -= 14;
+        }
         return stream;
+    }
+
+    private float continuation(PDPageContentStream stream, String section, String reference, float y) throws IOException {
+        for (String line : wrap(pdfText(section + (reference.isEmpty() ? "" : " / " + reference)
+                + " (continuación)"), bold, 10, WIDTH - 24)) {
+            text(stream, line, LEFT + 12, y, bold, 10, BLUE);
+            y -= 14;
+        }
+        return y - 8;
+    }
+
+    private float contentTop(String customer) throws IOException {
+        return CONTENT_TOP - 24 - 14 * (wrap(pdfText(customer), regular, 10, WIDTH).size() - 1);
     }
 
     private static List<Row> rows(AccountStatementData data) {
@@ -137,7 +177,6 @@ public final class AccountStatementPdfGenerator {
         money.setMaximumFractionDigits(2);
         java.util.function.Function<BigDecimal, String> cop = value -> "COP $ " + money.format(value);
         List<Row> rows = new ArrayList<>();
-        rows.add(new Row("Cliente: " + data.customer().getName() + " (" + data.customer().getId() + ")", false, false));
         rows.add(new Row("RESUMEN FINANCIERO", true, false));
         rows.add(new Row("Deuda de ventas: " + cop.apply(data.totalBalance().subtract(data.generalDebt()).max(BigDecimal.ZERO)), false, true));
         rows.add(new Row("Deuda general (no asociada a ventas): " + cop.apply(data.generalDebt()), false, true));
@@ -180,6 +219,61 @@ public final class AccountStatementPdfGenerator {
         rows.add(new Row("Instrucciones: confirme con administración el medio y titular antes de pagar.", false, false));
         rows.add(new Row("Los pagos incluidos constan como registrados hasta la fecha de generación; verifique cualquier pago posterior en el sistema.", false, false));
         return rows;
+    }
+
+    private static List<Row> consolidatedRows(CustomerAccountStatement data, StatementInformation information) {
+        NumberFormat money = NumberFormat.getNumberInstance(Locale.forLanguageTag("es-CO"));
+        money.setMinimumFractionDigits(2);
+        money.setMaximumFractionDigits(2);
+        java.util.function.Function<BigDecimal, String> cop = value -> "COP $ " + money.format(value);
+        List<Row> result = new ArrayList<>();
+        var totals = data.summary(); // Totales del contrato: no se suman de nuevo sus movimientos.
+        result.add(new Row("RESUMEN FINANCIERO", true, false));
+        result.add(new Row("Ventas fiadas: " + cop.apply(totals.creditSalesPendingTotal()), false, true));
+        result.add(new Row("Deuda histórica: " + cop.apply(totals.historicalDebtPendingTotal()), false, true));
+        result.add(new Row("Obligaciones individuales: " + cop.apply(totals.individualObligationsPendingTotal()), false, true));
+        result.add(new Row("Total pendiente: " + cop.apply(totals.grandTotalPending()), false, true));
+        result.add(new Row("VENTAS FIADAS Y ABONOS", true, false));
+        if (data.creditSales().isEmpty()) result.add(new Row("Sin ventas fiadas registradas.", false, false));
+        for (var sale : data.creditSales()) {
+            result.add(new Row("Venta " + sale.saleId() + " | fecha " + sale.createdAt().toLocalDate(), false, true));
+            result.add(new Row("Total: " + cop.apply(sale.totalAmount()) + " | Pagado: " + cop.apply(sale.paidAmount())
+                    + " | Saldo: " + cop.apply(sale.pendingBalance()) + " | " + (sale.status() == CustomerAccountStatement.CreditSale.Status.PAID ? "Pagada" : "Pendiente"), false, false));
+            for (var item : sale.items()) {
+                String name = item.historicalProductName() == null ? "Nombre histórico no registrado" : item.historicalProductName();
+                String presentation = switch (item.presentation()) {
+                    case "UNIT" -> "Unidad"; case "HALF_BASKET" -> "Media canasta"; case "FULL_BASKET" -> "Canasta completa"; default -> item.presentation();
+                };
+                result.add(new Row(name + " [" + item.productId() + "] | " + presentation + " x " + item.quantity()
+                        + " | Precio unitario: " + cop.apply(item.unitPrice()) + " | Subtotal: " + cop.apply(item.subtotal()), false, false));
+            }
+            for (var payment : sale.payments()) result.add(new Row("Pago " + payment.getTimestamp().format(DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm"))
+                    + " | " + cop.apply(payment.getAmount()) + " | Medio: " + method(payment.getPaymentMethod()), false, false));
+        }
+        result.add(new Row("DEUDA HISTÓRICA", true, false));
+        result.add(new Row("Saldo histórico: " + cop.apply(data.historicalDebt().pendingBalance()), false, true));
+        result.add(new Row("Los abonos históricos no se atribuyen a obligaciones individuales.", false, false));
+        for (var movement : data.historicalDebt().movements()) result.add(new Row(
+                (movement.type() == com.laexclusiva.model.GeneralDebtMovementType.PAYMENT ? "Abono" : "Cargo")
+                + " " + movement.occurredAt().format(DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm"))
+                + " | " + movement.description() + " | " + cop.apply(movement.amount())
+                + " | Medio: " + method(movement.paymentMethod()), false, false));
+        result.add(new Row("OBLIGACIONES INDIVIDUALES", true, false));
+        if (data.individualObligations().isEmpty()) result.add(new Row("Sin obligaciones individuales registradas.", false, false));
+        for (var obligation : data.individualObligations()) {
+            result.add(new Row("Obligación #" + obligation.obligationId() + " | " + obligation.concept(), false, true));
+            result.add(new Row("Original: " + cop.apply(obligation.originalAmount()) + " | Pendiente: " + cop.apply(obligation.pendingAmount())
+                    + " | " + (obligation.status() == com.laexclusiva.model.GeneralObligation.Status.PAID ? "Pagada" : "Pendiente"), false, false));
+            for (var payment : obligation.payments()) result.add(new Row("Abono " + payment.occurredAt().format(DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm"))
+                    + " | " + cop.apply(payment.amount()) + " | Medio: " + method(payment.paymentMethod()), false, false));
+        }
+        result.add(new Row("COMPROMISO DE PAGO (INFORMATIVO)", true, false));
+        result.add(new Row("Compromiso de pago: " + (information.commitmentDate() == null ? "No registrado" : information.commitmentDate()), false, false));
+        result.add(new Row("Datos informativos consultados por separado; no modifican los saldos del documento.", false, false));
+        result.add(new Row("LLAVE DEL NEGOCIO (INFORMATIVA)", true, false));
+        result.add(new Row(information.paymentKey() == null ? "Llave de pago: No disponible para este documento."
+                : "Llave de pago configurada: " + information.paymentKey(), false, false));
+        return result;
     }
 
     private static String method(PaymentMethod method) {

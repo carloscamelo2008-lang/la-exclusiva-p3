@@ -174,7 +174,7 @@ class CollectionAssistantServiceTest {
             assertTrue(text.contains("Abono " + TODAY.minusDays(1)));
             assertTrue(text.contains("Deuda general"));
             assertTrue(text.contains("Saldo total actualizado"));
-            assertTrue(text.contains("no es factura electronica DIAN"));
+            assertTrue(text.contains("Documento informativo. No equivale a factura electrónica."));
             assertTrue(text.contains("Los pagos incluidos constan como registrados"));
             assertFalse(text.toLowerCase(java.util.Locale.ROOT).contains("correo no registra"));
             assertFalse(text.toLowerCase(java.util.Locale.ROOT).contains("correo"));
@@ -576,6 +576,29 @@ class CollectionAssistantServiceTest {
     private static GeneralDebtMovement debt(String id, String amount, LocalDate date) {
         return new GeneralDebtMovement(1, id, GeneralDebtMovementType.DEBT_INCREASE,
                 new BigDecimal(amount), date.atTime(9, 0), "OTRA", "Cargo ficticio", "key-" + id);
+    }
+
+    @Test void informationalProjectionIsFilteredAndBoundToCustomerForWorker() {
+        Fixture fixture = new Fixture(new FakeEmail(false, false), true, true, "configured-key");
+        fixture.customer("A", "100.00", List.of());
+        fixture.customer("B", "50.00", List.of());
+        fixture.setProfile("A", TODAY.plusDays(2));
+        fixture.setProfile("B", TODAY.plusDays(4));
+        var information = fixture.service.statementInformation(fixture.worker.session(), "A");
+        assertEquals("A", information.customerId());
+        assertEquals(TODAY.plusDays(2), information.commitmentDate());
+        assertEquals("configured-key", information.paymentKey());
+        assertThrows(SecurityException.class, () -> fixture.service.profile(fixture.worker.session(), "A"));
+        fixture.worker.session().invalidate();
+        assertThrows(SecurityException.class, () -> fixture.service.statementInformation(fixture.worker.session(), "A"));
+    }
+
+    @Test void informationalProjectionNeverExposesAnUnverifiedBusinessKey() {
+        for (boolean owner : new boolean[]{false, true}) for (boolean verified : new boolean[]{false, true}) {
+            Fixture fixture = new Fixture(new FakeEmail(false, false), owner, verified, "fixture-key");
+            var result = fixture.service.statementInformation(fixture.admin.session(), "A");
+            assertEquals(owner && verified ? "fixture-key" : null, result.paymentKey());
+        }
     }
 
     private static final class Fixture {

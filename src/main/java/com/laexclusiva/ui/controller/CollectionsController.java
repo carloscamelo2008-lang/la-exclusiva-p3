@@ -97,6 +97,13 @@ public final class CollectionsController {
                                 LocalDate commitment, String note) { }
 
     private CollectionAssistantService assistant;
+    private com.laexclusiva.service.CustomerAccountStatementService accountStatements;
+
+    /** Inyecta la consulta consolidada de la composición activa, sin fallback ante errores. */
+    public void setAccountStatementService(com.laexclusiva.service.CustomerAccountStatementService service) {
+        this.accountStatements = java.util.Objects.requireNonNull(service);
+    }
+
     private AccountStatementReportStore reportStore = AccountStatementReportStore.fromEnvironment();
     private AdministrativeAuditService audit;
     private UserSession session;
@@ -470,8 +477,19 @@ public final class CollectionsController {
         String customerId = selectedCustomerId();
         if (customerId == null) return;
         try {
-            byte[] pdf = assistant.statementPdf(session, customerId);
-            java.nio.file.Path file = reportStore.save(customerId, LocalDate.now(), pdf);
+            byte[] pdf;
+            LocalDate generatedDate;
+            if (accountStatements != null) {
+                var snapshot = accountStatements.generateForCustomer(session, customerId);
+                var information = assistant.statementInformation(session, customerId);
+                pdf = new com.laexclusiva.service.AccountStatementPdfGenerator().generate(snapshot, information);
+                generatedDate = snapshot.generatedAt().atZone(java.time.ZoneId.of("America/Bogota")).toLocalDate();
+            } else {
+                // Compatibilidad de composiciones antiguas: producción siempre inyecta la consulta consolidada.
+                pdf = assistant.statementPdf(session, customerId);
+                generatedDate = LocalDate.now();
+            }
+            java.nio.file.Path file = reportStore.save(customerId, generatedDate, pdf);
             messageLabel.setText("Estado de cuenta guardado.\nRuta: " + file
                     + "\nDocumento informativo; no es factura electrónica DIAN.");
         } catch (RuntimeException | IOException failure) {

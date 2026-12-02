@@ -265,6 +265,7 @@ public class MainController {
                     "/com/laexclusiva/ui/fxml/collections_view.fxml"));
             Node view = loader.load();
             CollectionsController controller = loader.getController();
+            controller.setAccountStatementService(applicationServices.accountStatements());
             var visibleCustomers = authorizationService.execute(currentSession, Permission.VIEW_CUSTOMER,
                     customerService::getAllCustomers);
             controller.configure(applicationServices.collectionAssistant(),

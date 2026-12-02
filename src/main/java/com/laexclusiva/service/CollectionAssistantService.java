@@ -233,6 +233,22 @@ public final class CollectionAssistantService {
     }
 
     /** Devuelve el PDF comercial actual sin guardarlo en el repositorio ni en el historial. */
+    /**
+     * Consulta solo metadatos del cliente para acompañar una instantánea financiera externa.
+     * @param actor sesión que puede consultar Cartera
+     * @param customerId identidad exacta del cliente
+     * @return compromiso y llave verificada, sin información administrativa
+     * @throws SecurityException si la sesión no conserva VIEW_PORTFOLIO
+     */
+    public StatementInformation statementInformation(UserSession actor, String customerId) {
+        return authorization.execute(actor, Permission.VIEW_PORTFOLIO, () -> {
+            String id = requireCustomerId(customerId);
+            var profile = collections.findProfile(id).orElse(null);
+            return new StatementInformation(id, profile == null ? null : profile.commitmentDate(),
+                    paymentKeyOwnerConfirmed && paymentKeyVerifiedByAdministrator ? paymentKey : null);
+        });
+    }
+
     public byte[] statementPdf(UserSession actor, String customerId) {
         return authorization.execute(actor, Permission.VIEW_PORTFOLIO,
                 () -> transactions.inReadOnlyRepeatableRead(() -> pdfGenerator.generate(createStatement(customerId))));
