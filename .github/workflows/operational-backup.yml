@@ -1,0 +1,40 @@
+name: Operational backup and restore
+
+on:
+  push:
+    branches:
+      - feature/operational-backup-restore
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - '.github/workflows/operational-backup.yml'
+      - 'scripts/backup/**'
+      - 'database/deployment/install.psql'
+      - 'database/migrations/**'
+      - '.gitignore'
+
+permissions:
+  contents: read
+
+jobs:
+  backup-and-restore-lab:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out source without a persisted credential
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Pull the pinned PostgreSQL lab image
+        run: docker pull postgres:18-bookworm@sha256:194e55feb2597b1465dbee81cc9fd8d204566cd2eb42c8d22fd6c931a38781b1
+
+      - name: Run PowerShell backup regressions
+        shell: pwsh
+        run: ./scripts/backup/tests/BackupRegressionTests.ps1
+
+      - name: Run isolated PostgreSQL backup and restore integration
+        shell: pwsh
+        run: ./scripts/backup/tests/BackupPostgresIntegration.ps1
