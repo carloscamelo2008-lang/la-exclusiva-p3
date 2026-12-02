@@ -83,6 +83,9 @@ class CollectionsControllerFxmlTest {
                     "3000000789", "Dirección ficticia");
 
             FXMLLoader loader = load();
+            Parent root = loader.getRoot();
+            new javafx.scene.Scene(root, 800, 600);
+            root.applyCss(); root.layout();
             CollectionsController controller = loader.getController();
             controller.configure(services.collectionAssistant(), services.administrativeAudit(),
                     services.customers().getAllCustomers(), admin, services.authorization());
@@ -98,6 +101,8 @@ class CollectionsControllerFxmlTest {
             save.invoke(controller);
 
             assertNull(services.collectionAssistant().profile(admin, "collection-phone-only").email());
+            assertEquals(CollectionChannel.PHONE, services.collectionAssistant().profile(admin, "collection-phone-only").authorizedChannel());
+            assertTrue(services.collectionAssistant().profile(admin, "collection-phone-only").collectionConsent());
             assertNull(loader.getNamespace().get("emailField"));
             return null;
         });
