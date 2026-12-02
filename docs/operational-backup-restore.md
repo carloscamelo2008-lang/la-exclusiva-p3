@@ -1,0 +1,99 @@
+# Respaldo y recuperación operativa
+
+Esta guía cubre PostgreSQL hasta V115, las fotografías locales de productos y los reportes PDF. El paquete contiene datos comerciales y puede contener estados de cuenta; trátalo como información confidencial.
+
+## Antes de crear un respaldo
+
+- Confirma el servidor local, el puerto, el nombre exacto de la base y el usuario de respaldo. La herramienta acepta solo `localhost` o `127.0.0.1` y vuelve a comprobar el destino desde PostgreSQL.
+- Cierra La Exclusiva y acuerda una ventana estable para detener las escrituras. El parámetro `-MaintenanceWindowConfirmed` registra esa confirmación; no cierra la aplicación por ti.
+- Comprueba que estén instalados `psql`, `pg_dump` y `pg_restore` de la misma versión mayor que el servidor.
+- Asegura que el archivo privado de contraseñas de PostgreSQL (`PGPASSFILE` o la ubicación protegida del usuario) tenga permisos restringidos. Las herramientas usan autenticación sin solicitar ni imprimir la contraseña. No pongas la contraseña en argumentos, historial, manifiestos ni documentos.
+- Verifica que existan y sean legibles las carpetas configuradas. Por omisión son `%USERPROFILE%\La Exclusiva\Productos` y `%USERPROFILE%\La Exclusiva\Reportes`. Puedes cambiarlas con `LAEXCLUSIVA_PRODUCT_IMAGES_DIR` y `LAEXCLUSIVA_REPORTS_DIR`.
+
+## Crear y verificar
+
+Primero revisa qué haría el comando. `-WhatIf` no consulta PostgreSQL ni crea carpetas:
+
+```powershell
+$dbName = 'la_exclusiva'
+& .\scripts\backup\New-LaExclusivaBackup.ps1 `
+  -WhatIf `
+  -DatabaseName $dbName `
+  -ConfirmDatabaseName $dbName `
+  -DatabaseUser $env:LAEXCLUSIVA_DB_USER `
+  -MaintenanceWindowConfirmed
+```
+
+Después de comprobar que La Exclusiva está cerrada, ejecuta el mismo comando sin `-WhatIf`:
+
+```powershell
+& .\scripts\backup\New-LaExclusivaBackup.ps1 `
+  -DatabaseName $dbName `
+  -ConfirmDatabaseName $dbName `
+  -DatabaseUser $env:LAEXCLUSIVA_DB_USER `
+  -HostName localhost `
+  -Port 5432 `
+  -MaintenanceWindowConfirmed
+```
+
+El directorio predeterminado de salida es `%USERPROFILE%\La Exclusiva\Respaldos`. También puedes indicar `-DestinationRoot` fuera del repositorio. Cada ejecución crea un directorio nuevo con `database.dump` (`pg_dump -Fc`), `product-images/`, `reports/` y `manifest.json`. El manifiesto registra SHA-256, tamaño, rutas relativas, versiones de herramientas, servidor, esquema, conteos y huellas de contenido de las tablas. No almacena contraseñas. Un fallo elimina el directorio parcial y no anuncia un respaldo válido.
+
+Comprueba el paquete sin conectarte a PostgreSQL:
+
+```powershell
+& .\scripts\backup\Test-LaExclusivaBackup.ps1 -BackupPath 'D:\Respaldos\backup-...'
+```
+
+El verificador valida el JSON, las rutas, los archivos esperados y sus hashes, y ejecuta `pg_restore --list`. Sus códigos de salida son `0` válido, `2` incompleto, `3` corrupto, `4` error de configuración y `5` verificación no ejecutada. Solo `VALIDO` indica que todas las comprobaciones requeridas terminaron bien.
+
+## Conservar el paquete
+
+Guarda al menos una copia en almacenamiento cifrado, con acceso limitado al personal autorizado, y otra copia independiente del computador de caja. No guardes paquetes, manifiestos de producción ni evidencias con datos en Git, correo sin protección o carpetas compartidas abiertas. Conserva también el instalador de la versión desplegada y la información para recuperar por separado las credenciales y los roles; el volcado de una base no incluye las definiciones de roles del clúster.
+
+SHA-256 detecta daños accidentales cuando el manifiesto sigue protegido. El manifiesto no está firmado: quien pueda reemplazar tanto los archivos como el manifiesto puede fabricar una copia internamente consistente. Protege el paquete y, si necesitas prueba de autenticidad, conserva por separado la huella del manifiesto en un medio controlado.
+
+## Ensayar una restauración
+
+El laboratorio crea un clúster y una base nuevos en Docker con la imagen PostgreSQL fijada por digest. No publica puertos, usa `--network none`, no ejecuta `pg_restore --clean` ni `--create`, no modifica bases preexistentes y usa archivos temporales. Requiere que Docker esté disponible y que la imagen fijada ya esté descargada; el script no la obtiene automáticamente:
+
+```powershell
+docker pull postgres:18-bookworm@sha256:194e55feb2597b1465dbee81cc9fd8d204566cd2eb42c8d22fd6c931a38781b1
+& .\scripts\backup\Restore-LaExclusivaBackupLab.ps1 `
+  -BackupPath 'D:\Respaldos\backup-...'
+```
+
+La restauración usa `--no-owner --no-privileges --exit-on-error --single-transaction`, comprueba V115, compara conteos y huellas de las filas, valida las referencias y bytes de fotografías y comprueba los hashes de los PDF copiados al área temporal. El límite temporal para los datos PostgreSQL es 4 GiB por omisión; puedes ajustarlo con `-LabStorageGiB` entre 1 y 64 según el espacio que requiera la copia restaurada y la memoria disponible para Docker. El archivo comprimido recibe un área temporal calculada a partir de su tamaño, con un máximo de 64 GiB. Si se agota el espacio, el ensayo falla y no toca bases preexistentes. Registra un JSON de evidencia junto al paquete y elimina el clúster y los archivos temporales que creó. Conserva esa evidencia fuera del repositorio. `NO_EJECUTADA` significa que el paquete no fue restaurado; nunca lo cuentes como éxito. `FALLIDA` requiere investigar y repetir el ensayo después de corregir la causa.
+
+Las huellas de datos usan conteo, XOR y suma de `hashtextextended` por fila para comparar contenido con coste de memoria acotado. Sirven para detectar cambios accidentales durante el respaldo o restauración; no son una firma criptográfica ni sustituyen la protección del manifiesto.
+
+## Si se pierde el computador
+
+1. Aísla el equipo y comunica la pérdida según el procedimiento de seguridad del negocio.
+2. Recupera una copia protegida del paquete, la versión de la aplicación y el instalador. Confirma la huella del manifiesto si se conservó por separado.
+3. Verifica el paquete y ensaya su restauración en el laboratorio antes de preparar el nuevo equipo.
+4. Reinstala y configura Java 17, PostgreSQL, roles y carpetas con ayuda del administrador responsable. Recupera las credenciales desde su almacén privado; no las copies del paquete ni las incluyas en tickets.
+5. La restauración en la base comercial y cualquier migración requieren un plan, autorización expresa, ventana de mantenimiento, respaldo verificado y revisión del destino por el responsable de PostgreSQL. Los scripts de esta fase solo restauran en el laboratorio temporal y no aplican migraciones automáticamente.
+
+## Comprobar preparación del equipo
+
+La revisión predeterminada no abre una conexión ni cambia el entorno:
+
+```powershell
+& .\scripts\backup\Test-LaExclusivaOperationalReadiness.ps1
+```
+
+Presenta como comprobados, incumplidos o pendientes Java 17, PowerShell, utilidades PostgreSQL, variables de conexión sin revelar secretos, carpetas y ACL, disponibilidad de un paquete verificable y autorización previa a migraciones. La lectura de esquema es opcional y requiere confirmar el nombre exacto:
+
+```powershell
+& .\scripts\backup\Test-LaExclusivaOperationalReadiness.ps1 `
+  -InspectDatabase `
+  -ConfirmDatabaseName 'la_exclusiva'
+```
+
+La lectura solo consulta `schema_migration`; no instala ni cambia versiones. La herramienta no evalúa por sí sola todos los permisos efectivos de Windows; los presenta como pendientes de revisión manual.
+
+## Evidencia y límites de esta fase
+
+La rama de esta fase parte de `origin/develop` en `fff15de1f2365dac0c33c732fee55c1418158031`. El área original de `feature/commercial-reports` se dejó intacta. Se revisaron los PR integrados #36, #38, #39 y #40, así como los archivos del PR #41 que sigue en revisión. Los cambios de respaldo no modifican las reglas de ventas, abonos, caja, cartera ni obligaciones, ni los archivos del PR #41.
+
+En el equipo de desarrollo se detectó PowerShell 7.6.9 y Git 2.45. No estaban disponibles Java 17, Maven, Docker ni `psql`/`pg_dump`/`pg_restore`; por eso la restauración PostgreSQL real y `mvn clean verify` deben confirmarse en GitHub Actions antes de aceptar la entrega. No se conectó ninguna base comercial. El flujo de integración de esta fase instala V115 en un contenedor temporal con datos completamente ficticios, comprueba ventas, pagos, caja, inventario y obligación general, y nunca accede al PR #41.

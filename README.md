@@ -65,6 +65,7 @@ El contrato del tablero y las reglas de seguimiento, estados de cuenta y auditor
 ## Documentación
 
 - [Guía de PostgreSQL y JDBC](database/README.md)
+- [Respaldo y recuperación operativa](docs/operational-backup-restore.md)
 - [Contrato de integración JDBC](database/jdbc-integration-contract.md)
 - [Asistente de cartera, recordatorios y auditoría](docs/collection-reminders-security.md)
 - [Bitácoras de uso de IA](docs/ai-usage/README.md)
