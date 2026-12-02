@@ -49,6 +49,7 @@ services:
       LAB_VERIFIED_HEAD: ${LAB_VERIFIED_HEAD:-}
       LAB_EVENT: ${LAB_EVENT:-}
       LAB_REPOSITORY: ${LAB_REPOSITORY:-}
+      LAB_GITHUB_REF: ${LAB_GITHUB_REF:-}
     secrets: [lab_password]
     tmpfs:
       - /workspace

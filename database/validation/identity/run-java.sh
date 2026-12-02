@@ -2,7 +2,7 @@
 # No ejecutado durante preparación. Requiere autorización para las escrituras de las pruebas.
 set -euo pipefail
 case "${LAB_SOURCE_BRANCH:-}:${IDENTITY_LAB_AUTHORIZED:-}" in
-  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial|feature/commercial-reports:pr33-reports|feature/ui-individual-debts:pr36-portfolio|feature/jesus-general-obligations:pr37-obligations|feature/jesus-commercial-startup:pr39-startup|feature/jesus-consistent-account-statement:pr40-account-statement|feature/jesus-account-statement-line-items:pr41-line-items|feature/financial-acceptance-baseline:financial-acceptance|feature/sale-actor-persistence:pr45-sale-actor) ;;
+  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial|feature/commercial-reports:pr33-reports|feature/ui-individual-debts:pr36-portfolio|feature/jesus-general-obligations:pr37-obligations|feature/jesus-commercial-startup:pr39-startup|feature/jesus-consistent-account-statement:pr40-account-statement|feature/jesus-account-statement-line-items:pr41-line-items|feature/financial-acceptance-baseline:financial-acceptance|feature/sale-actor-persistence:pr45-sale-actor|feature/commercial-sales-integration-acceptance:pr46-sales-acceptance) ;;
   *) echo "Rama sin autorización para el laboratorio" >&2; exit 2 ;;
 esac
 if [[ "${LAB_SCENARIO:-identity}" == commercial &&
@@ -13,6 +13,11 @@ if [[ "${LAB_SCENARIO:-identity}" == commercial &&
       "${IDENTITY_LAB_AUTHORIZED:-}" != pr39-startup &&
       "${IDENTITY_LAB_AUTHORIZED:-}" != pr45-sale-actor ]]; then
   echo "Escenario comercial sin autorización" >&2
+  exit 2
+fi
+if [[ "${LAB_SCENARIO:-identity}" == sales-acceptance &&
+      "${IDENTITY_LAB_AUTHORIZED:-}" != pr46-sales-acceptance ]]; then
+  echo "El escenario sales-acceptance requiere autorización exclusiva del PR 46" >&2
   exit 2
 fi
 if [[ "${IDENTITY_LAB_AUTHORIZED:-}" == pr36-portfolio ]] &&
@@ -54,6 +59,21 @@ if [[ "${IDENTITY_LAB_AUTHORIZED:-}" == pr45-sale-actor ]] &&
       "${LAB_SOURCE_HEAD:-}" != "${LAB_VERIFIED_HEAD:-}" ||
       -n "${LAEXCLUSIVA_DB_URL:-}" || -n "${LAEXCLUSIVA_DB_PASSWORD:-}" ]]; then
   echo "H1 requiere el HEAD verificado del PR 45 y un escenario autorizado" >&2
+  exit 2
+fi
+if [[ "${IDENTITY_LAB_AUTHORIZED:-}" == pr46-sales-acceptance ]] &&
+   [[ "${LAB_PR_NUMBER:-}" != 46 || "${LAB_EVENT:-}" != pull_request ||
+      "${LAB_SCENARIO:-}" != sales-acceptance ||
+      "${LAB_SOURCE_BRANCH:-}" != feature/commercial-sales-integration-acceptance ||
+      "${LAB_REPOSITORY:-}" != carloscamelo2008-lang/la-exclusiva-p3 ||
+      "${LAB_GITHUB_REF:-}" != refs/pull/46/merge ||
+      ! "${LAB_SOURCE_HEAD:-}" =~ ^[0-9a-f]{40}$ ||
+      "${LAB_SOURCE_HEAD:-}" != "${LAB_VERIFIED_HEAD:-}" ||
+      -n "${LAEXCLUSIVA_DB_URL:-}" || -n "${LAEXCLUSIVA_DB_PASSWORD:-}" ||
+      -n "${LAEXCLUSIVA_LAB_SECRET_FILE:-}" || -n "${PGHOST:-}" || -n "${PGPORT:-}" ||
+      -n "${PGDATABASE:-}" || -n "${PGUSER:-}" || -n "${PGPASSWORD:-}" ||
+      -n "${PGSERVICE:-}" || -n "${PGSERVICEFILE:-}" || -n "${PGPASSFILE:-}" ]]; then
+  echo "El laboratorio requiere el HEAD verificado y el destino efímero exclusivo del PR 46" >&2
   exit 2
 fi
 if [[ "${LAEXCLUSIVA_TEST_DB_URL:-}" != "jdbc:postgresql://127.0.0.1:5432/la_exclusiva_test" ||
@@ -98,6 +118,11 @@ case "${LAB_SCENARIO:-identity}" in
       '-Dtest=FinancialOperationsPostgresIntegrationTest,GeneralObligationsPostgresIntegrationTest,JdbcSalesWorkflowPostgresIntegrationTest,CommercialReportQueryJdbcPostgresIntegrationTest,SaleRepositoryJdbcPostgresIntegrationTest,CustomerDebtQueryJdbcPostgresIntegrationTest' \
       -Dlaexclusiva.test.postgres.applicationServices=true \
       -Dlaexclusiva.test.postgres.commercialReports=true test
+    ;;
+  sales-acceptance)
+    mvn -o \
+      '-Dtest=JdbcSalesWorkflowPostgresIntegrationTest#concurrentSalesPersistDistinctActorsAndRetriesKeepHistoricalIdentity' \
+      test
     ;;
   incomplete)
     mvn -o \

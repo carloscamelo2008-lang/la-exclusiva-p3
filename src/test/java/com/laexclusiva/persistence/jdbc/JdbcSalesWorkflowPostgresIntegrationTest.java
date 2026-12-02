@@ -58,6 +58,7 @@ import org.junit.jupiter.api.Test;
 class JdbcSalesWorkflowPostgresIntegrationTest {
     private final List<String> extraCustomerIds = new ArrayList<>();
     private final List<Long> actorIds = new ArrayList<>();
+    private final List<String> extraCashMovementKeys = new ArrayList<>();
     private JdbcConnectionProvider provider;
     private JdbcTransactionManager transactions;
     private ProductRepositoryJdbc products;
@@ -125,6 +126,9 @@ class JdbcSalesWorkflowPostgresIntegrationTest {
     void removeOnlyFixturesCreatedByThisTest() {
         if (provider == null) return;
         transactions.inTransaction(() -> provider.withConnection(connection -> {
+            for (String key : extraCashMovementKeys) {
+                delete(connection, "DELETE FROM cash_movement WHERE idempotency_key = ?", key);
+            }
             if (sellerCreated) {
                 delete(connection, """
                             DELETE FROM sale_payment WHERE sale_id IN
@@ -172,6 +176,10 @@ class JdbcSalesWorkflowPostgresIntegrationTest {
         var workerSession = authentication.createSession(worker.getUsername(), password).orElseThrow();
         var disabledSession = authentication.createSession(worker.getUsername(), password).orElseThrow();
         var protectedWorkflow = ((JdbcSalesWorkflow) workflow).requireAuthenticatedSales(authorization);
+        var cash = new com.laexclusiva.repository.jdbc.CashMovementRepositoryJdbc(provider, transactions);
+        var authenticatedCashWorkflow = new JdbcSalesWorkflow(products, customers, sellers, saleRepository,
+                saleRepository, debtQuery, balanceAdjuster, stockAdjuster, movements, transactions, cash)
+                .requireAuthenticatedSales(authorization);
         var legacyWorkflow = workflow(saleRepository);
         var lines = List.of(new StockRequest(productId, SalePresentation.UNIT, 1));
         String legacyKey = UUID.randomUUID().toString();
@@ -218,6 +226,74 @@ class JdbcSalesWorkflowPostgresIntegrationTest {
         assertEquals(legacy.getId(), legacyRetry.getId());
         assertNull(legacyRetry.getRegisteredByUserId());
 
+        int stockBeforeConflictingRetry = inventories.findByProductId(productId).orElseThrow().totalUnits();
+        int movementsBeforeConflictingRetry = movements.findByProductId(productId).size();
+        BigDecimal balanceBeforeConflictingRetry = customers.findById(customerId).getBalance();
+        assertThrows(IllegalArgumentException.class, () -> authorization.execute(adminSession,
+                Permission.REGISTER_SALE, () -> protectedWorkflow.registerSale(lines, sellerId, customerId,
+                        new BigDecimal("25.00"), workerKey)));
+        assertEquals(1, count("SELECT count(*) FROM sale WHERE idempotency_key = ?", workerKey));
+        assertEquals(stockBeforeConflictingRetry, inventories.findByProductId(productId).orElseThrow().totalUnits());
+        assertEquals(movementsBeforeConflictingRetry, movements.findByProductId(productId).size());
+        assertEquals(balanceBeforeConflictingRetry, customers.findById(customerId).getBalance());
+
+        transactions.inTransaction(() -> {
+            stockAdjuster.increaseStock(productId, 2);
+            movements.save(new StockMovement(productId, MovementType.ENTRY, 2,
+                    "Fixture ficticio para identidad y pagos " + UUID.randomUUID(), java.time.LocalDateTime.now()));
+        });
+        String cashSaleKey = UUID.randomUUID().toString();
+        Sale cashSale = authorization.execute(adminSession, Permission.REGISTER_SALE,
+                () -> authenticatedCashWorkflow.registerSale(lines, sellerId, null, new BigDecimal("100.00"),
+                        cashSaleKey, PaymentMethod.EFECTIVO));
+        String initialCashKey = "SALE-INITIAL:" + cashSale.getId();
+        extraCashMovementKeys.add(initialCashKey);
+        assertEquals(admin.getId(), cashSale.getRegisteredByUserId());
+        assertEquals(admin.getId(), cashSale.getPayments().get(0).getReceivedByUserId());
+        assertEquals(admin.getId(), cash.findByIdempotencyKey(initialCashKey).orElseThrow()
+                .movement().userId());
+        int stockAfterCashSale = inventories.findByProductId(productId).orElseThrow().totalUnits();
+        Sale cashSaleRetry = authorization.execute(workerSession, Permission.REGISTER_SALE,
+                () -> authenticatedCashWorkflow.registerSale(lines, sellerId, null, new BigDecimal("100.00"),
+                        cashSaleKey, PaymentMethod.EFECTIVO));
+        assertEquals(cashSale.getId(), cashSaleRetry.getId());
+        assertEquals(admin.getId(), cashSaleRetry.getRegisteredByUserId());
+        assertEquals(stockAfterCashSale, inventories.findByProductId(productId).orElseThrow().totalUnits());
+        assertEquals(1, count("SELECT count(*) FROM cash_movement WHERE idempotency_key = ?", initialCashKey));
+
+        String partialSaleKey = UUID.randomUUID().toString();
+        Sale partialSale = authorization.execute(adminSession, Permission.REGISTER_SALE,
+                () -> authenticatedCashWorkflow.registerSale(lines, sellerId, customerId,
+                        new BigDecimal("25.00"), partialSaleKey, PaymentMethod.TARJETA));
+        String partialCashKey = "SALE-INITIAL:" + partialSale.getId();
+        extraCashMovementKeys.add(partialCashKey);
+        assertEquals(admin.getId(), partialSale.getRegisteredByUserId());
+        assertEquals(admin.getId(), partialSale.getPayments().get(0).getReceivedByUserId());
+        assertEquals(admin.getId(), cash.findByIdempotencyKey(partialCashKey).orElseThrow()
+                .movement().userId());
+
+        String installmentKey = UUID.randomUUID().toString();
+        Sale afterWorkerPayment = authorization.execute(workerSession, Permission.REGISTER_PAYMENT,
+                () -> authenticatedCashWorkflow.registerPayment(partialSale.getId(), new BigDecimal("10.00"),
+                        installmentKey, PaymentMethod.TRANSFERENCIA));
+        String installmentCashKey = "SALE-INSTALLMENT:" + partialSale.getId() + ":" + installmentKey;
+        extraCashMovementKeys.add(installmentCashKey);
+        assertEquals(admin.getId(), afterWorkerPayment.getRegisteredByUserId());
+        assertEquals(admin.getId(), afterWorkerPayment.getPayments().get(0).getReceivedByUserId());
+        assertEquals(worker.getId(), afterWorkerPayment.getPayments().get(1).getReceivedByUserId());
+        assertEquals(worker.getId(), cash.findByIdempotencyKey(installmentCashKey).orElseThrow()
+                .movement().userId());
+        BigDecimal balanceAfterWorkerPayment = customers.findById(customerId).getBalance();
+        Sale paymentRetry = authorization.execute(adminSession, Permission.REGISTER_PAYMENT,
+                () -> authenticatedCashWorkflow.registerPayment(partialSale.getId(), new BigDecimal("10.00"),
+                        installmentKey, PaymentMethod.TRANSFERENCIA));
+        assertEquals(admin.getId(), paymentRetry.getRegisteredByUserId());
+        assertEquals(worker.getId(), paymentRetry.getPayments().get(1).getReceivedByUserId());
+        assertEquals(balanceAfterWorkerPayment, customers.findById(customerId).getBalance());
+        assertEquals(1, count("SELECT count(*) FROM sale_payment WHERE sale_id = ? AND idempotency_key = ?",
+                partialSale.getId(), installmentKey));
+        assertEquals(1, count("SELECT count(*) FROM cash_movement WHERE idempotency_key = ?", installmentCashKey));
+
         int stock = inventories.findByProductId(productId).orElseThrow().totalUnits();
         int movementCount = movements.findByProductId(productId).size();
         BigDecimal balance = customers.findById(customerId).getBalance();
@@ -240,6 +316,17 @@ class JdbcSalesWorkflowPostgresIntegrationTest {
         assertEquals(stock, inventories.findByProductId(productId).orElseThrow().totalUnits());
         assertEquals(movementCount, movements.findByProductId(productId).size());
         assertEquals(balance, customers.findById(customerId).getBalance());
+
+        var restartedCash = new com.laexclusiva.repository.jdbc.CashMovementRepositoryJdbc(restartedProvider,
+                new JdbcTransactionManager(restartedProvider));
+        Sale hydratedPartialSale = restarted.findById(partialSale.getId()).orElseThrow();
+        assertEquals(admin.getId(), hydratedPartialSale.getRegisteredByUserId());
+        assertEquals(admin.getId(), hydratedPartialSale.getPayments().get(0).getReceivedByUserId());
+        assertEquals(worker.getId(), hydratedPartialSale.getPayments().get(1).getReceivedByUserId());
+        assertEquals(admin.getId(), restartedCash.findByIdempotencyKey(partialCashKey).orElseThrow()
+                .movement().userId());
+        assertEquals(worker.getId(), restartedCash.findByIdempotencyKey(installmentCashKey).orElseThrow()
+                .movement().userId());
     }
 
     @Test
