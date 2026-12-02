@@ -525,9 +525,15 @@ finally:
         if "--cleanup" not in sys.argv:
             save("summary.json", json.dumps(report, indent=2))
             if report["completed"] and report.get("destroyed"):
-                application = next(c for c in report["cycles"] if c["scenario"] == "application")
-                print(f"Aplicacion: {application['suites']} suites y {application['java']['tests']} pruebas PostgreSQL.", flush=True)
+                if expected_authorization == "financial-acceptance":
+                    financial = next(c for c in report["cycles"] if c["scenario"] == "financial")
+                    print(f"Finanzas: {financial['suites']} suites y {financial['java']['tests']} pruebas PostgreSQL.", flush=True)
+                    print(report["postgres_restart_persistence"], flush=True)
+                    print("Laboratorio financiero completado y destruido.", flush=True)
+                else:
+                    application = next(c for c in report["cycles"] if c["scenario"] == "application")
+                    print(f"Aplicacion: {application['suites']} suites y {application['java']['tests']} pruebas PostgreSQL.", flush=True)
                 if expected_authorization in STATEMENT_PRS:
                     print("Laboratorio completado y destruido.", flush=True)
-                else:
+                elif expected_authorization != "financial-acceptance":
                     print("Laboratorio completado y destruido; recuperación aprobada.", flush=True)
