@@ -62,6 +62,8 @@ public class MainController {
     private AuthorizationService authorizationService;
     private ApplicationServices applicationServices;
     private boolean sessionClosed;
+    private FollowupRecoveryContext followupRecovery;
+    private final IndividualObligationsController.Recovery obligationRecovery = new IndividualObligationsController.Recovery();
 
     public void setCustomerService(CustomerService customerService) {
         this.customerService = customerService;
@@ -76,6 +78,9 @@ public class MainController {
             throw new IllegalArgumentException("La composición de servicios es obligatoria.");
         }
         services.authorization().requireSessionAuthority();
+        if (followupRecovery != null && authorizationService != services.authorization()) {
+            followupRecovery.close(); followupRecovery = null;
+        }
         this.applicationServices = services;
         this.authorizationService = services.authorization();
         this.customerService = services.customers();
@@ -92,6 +97,9 @@ public class MainController {
     public void setAuthorizationService(AuthorizationService authorizationService) {
         if (authorizationService == null) throw new IllegalArgumentException("La autorización es obligatoria.");
         authorizationService.requireSessionAuthority();
+        if (followupRecovery != null && this.authorizationService != authorizationService) {
+            followupRecovery.close(); followupRecovery = null;
+        }
         this.authorizationService = authorizationService;
     }
 
@@ -101,9 +109,11 @@ public class MainController {
 
     @FXML
     private void handleLogout() {
+        if (followupRecovery != null) { followupRecovery.close(); followupRecovery = null; }
         UserSession closingSession = currentSession;
         currentSession = null;
         if (portfolioPaymentRecovery != null) portfolioPaymentRecovery.clear();
+        obligationRecovery.clear();
         sessionClosed = true;
         disableProtectedNavigation();
         if (collectionDashboard != null) collectionDashboard.clear();
@@ -233,6 +243,8 @@ public class MainController {
             controller.setPaymentRecovery(portfolioPaymentRecovery);
             if (applicationServices != null) applicationServices.generalObligations()
                     .ifPresent(service -> controller.setGeneralObligationsQuery(service::findByCustomer));
+            if (applicationServices != null) applicationServices.generalObligations().ifPresent(service ->
+                    controller.setIndividualObligations(service, obligationRecovery, currentSession, authorizationService));
             controller.configure(customerService, salesWorkflow, generalDebtWorkflow, currentSession);
             controller.showPortfolio(authorizationService.execute(currentSession, Permission.VIEW_CUSTOMER,
                     customerService::getAllCustomers));
@@ -257,11 +269,12 @@ public class MainController {
                     "/com/laexclusiva/ui/fxml/collections_view.fxml"));
             Node view = loader.load();
             CollectionsController controller = loader.getController();
+            controller.setAccountStatementService(applicationServices.accountStatements());
             var visibleCustomers = authorizationService.execute(currentSession, Permission.VIEW_CUSTOMER,
                     customerService::getAllCustomers);
             controller.configure(applicationServices.collectionAssistant(),
                     applicationServices.administrativeAudit(), visibleCustomers, currentSession,
-                    authorizationService);
+                    authorizationService, followupRecovery);
             rootPane.setCenter(view);
             selectNavigation(btnCollections);
             navigationMessage.setText("");
@@ -366,6 +379,7 @@ public class MainController {
             if (sessionClosed) throw new SecurityException("La sesión está cerrada.");
             authorizationService.currentPrincipal(currentSession);
         } catch (RuntimeException invalidSession) {
+            if (followupRecovery != null) followupRecovery.validate();
             if (collectionDashboard != null) collectionDashboard.clear();
             navigationMessage.setText("La sesión ya no está activa.");
             return;
@@ -385,12 +399,23 @@ public class MainController {
     public void initSession(UserSession session) {
         requireSessionAuthority();
         if (sessionClosed) throw new SecurityException("No se puede reactivar una vista cuya sesión fue cerrada.");
+        if (followupRecovery != null && !followupRecovery.belongsTo(session, authorizationService)) {
+            followupRecovery.close(); followupRecovery = null;
+        }
+        // Una vista administrativa anterior no debe permanecer visible al cambiar de identidad.
+        if (currentSession != null && currentSession != session && rootPane != null && dashboard != null) {
+            rootPane.setCenter(dashboard);
+            navigationMessage.setText("");
+        }
+        if (followupRecovery != null) followupRecovery.validate();
         var principal = authorizationService.currentPrincipal(session);
         if (currentSession != session || portfolioPaymentRecovery == null) {
             if (portfolioPaymentRecovery != null) portfolioPaymentRecovery.clear();
+        obligationRecovery.clear();
             portfolioPaymentRecovery = new PortfolioPaymentRecovery(session, authorizationService);
         }
         this.currentSession = session;
+        if (followupRecovery == null) followupRecovery = new FollowupRecoveryContext(session, authorizationService);
 
         String username = applicationServices == null
                 ? session.getUserAccount().getUsername()
@@ -452,6 +477,7 @@ public class MainController {
     }
 
     private boolean hasPermission(Permission permission) {
+        if (followupRecovery != null) followupRecovery.validate();
         return !sessionClosed && authorizationService != null && authorizationService.hasSessionAuthority()
                 && currentSession != null && authorizationService.hasPermission(currentSession, permission);
     }

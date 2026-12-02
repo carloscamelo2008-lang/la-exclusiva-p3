@@ -16,7 +16,7 @@
 <?import javafx.scene.layout.VBox?>
 <?import javafx.scene.control.ScrollPane?>
 
-<BorderPane minHeight="0" minWidth="0" stylesheets="@../css/theme.css" styleClass="workspace collections-workspace" prefHeight="720.0" prefWidth="980.0"
+<BorderPane minHeight="0" minWidth="0" stylesheets="@../css/theme.css" styleClass="workspace, collections-workspace" prefHeight="720.0" prefWidth="980.0"
             xmlns="http://javafx.com/javafx/17.0.2" xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="com.laexclusiva.ui.controller.CollectionsController">
     <center>
@@ -27,6 +27,7 @@
                     <children>
                         <Label text="Alertas y recordatorios de cartera" styleClass="page-heading" wrapText="true" />
                         <Label fx:id="metricsLabel" wrapText="true" />
+                        <Label fx:id="dashboardQueryStateLabel" wrapText="true" maxWidth="Infinity" text="Consulta pendiente del tablero." styleClass="followup-query" />
                         <FlowPane hgap="8" vgap="10">
                             <children>
                                 <Button fx:id="refreshAlertsButton" wrapText="true" text="Actualizar alertas" onAction="#handleRefresh" />
@@ -40,7 +41,7 @@
                             <columns>
                                 <TableColumn fx:id="customerIdColumn" text="ID" prefWidth="90.0" />
                                 <TableColumn fx:id="customerNameColumn" text="Cliente" prefWidth="150.0" />
-                                <TableColumn fx:id="balanceColumn" text="Saldo" prefWidth="100.0" />
+                                <TableColumn fx:id="balanceColumn" text="Saldo (COP)" prefWidth="180.0" minWidth="170.0" />
                                 <TableColumn fx:id="priorityColumn" text="Prioridad" prefWidth="120.0" />
                                 <TableColumn fx:id="ageColumn" text="Antigüedad" prefWidth="160.0" />
                                 <TableColumn fx:id="explanationColumn" text="Explicación" prefWidth="340.0" />
@@ -50,8 +51,17 @@
                         <VBox fx:id="administrationPane" spacing="10.0" visible="false" managed="false">
                             <children>
                                 <Label text="Seguimiento interno y compromisos (administración)" styleClass="section-title" wrapText="true" />
+                                <FlowPane hgap="12" vgap="10" minWidth="0">
+                                    <VBox spacing="5"><Label text="Cliente" labelFor="${customerCombo}"/><ComboBox fx:id="customerCombo" onAction="#handleCustomerSelected" prefWidth="300" accessibleText="Cliente para seguimiento"/></VBox>
+                                    <Button fx:id="refreshProfileButton" text="Actualizar consulta del cliente" wrapText="true" onAction="#handleRefresh" />
+                                </FlowPane>
+                                <Label fx:id="profileQueryStateLabel" wrapText="true" maxWidth="Infinity" text="Seleccione un cliente para consultar." styleClass="followup-query" />
+                                <Label fx:id="uncertainWriteLabel" wrapText="true" maxWidth="Infinity" visible="false" managed="false" styleClass="followup-query query-stale" />
+                                <ComboBox fx:id="uncertainOperationCombo" minWidth="0" prefWidth="360" maxWidth="Infinity" visible="false" managed="false" accessibleText="Aviso de operación pendiente de revisión manual" />
+                                <Button fx:id="reviewUncertainButton" text="Consultar para revisar el aviso seleccionado" wrapText="true" visible="false" managed="false" onAction="#handleReviewUncertain" />
+                                <Button fx:id="acknowledgeUncertainButton" text="Reconocer revisión manual del resultado" wrapText="true" visible="false" managed="false" onAction="#handleAcknowledgeUncertain" />
+                                <VBox fx:id="profileEditor" spacing="10" minWidth="0" styleClass="followup-editor">
                                 <FlowPane hgap="12" vgap="12" minWidth="0">
- <VBox spacing="5"><Label text="Cliente" labelFor="${customerCombo}"/><ComboBox fx:id="customerCombo" onAction="#handleCustomerSelected" prefWidth="300" accessibleText="Cliente para seguimiento"/></VBox>
  <VBox spacing="5"><Label text="Seguimiento manual" labelFor="${channelCombo}"/><ComboBox fx:id="channelCombo" prefWidth="260" accessibleText="Seguimiento telefónico manual u opción desactivada"/></VBox>
  <VBox spacing="5"><Label text="Compromiso de pago" labelFor="${commitmentDatePicker}"/><DatePicker fx:id="commitmentDatePicker" prefWidth="240" accessibleText="Fecha de compromiso de pago"/></VBox>
  <VBox spacing="5"><Label text="Nota breve" labelFor="${noteField}"/><TextField fx:id="noteField" promptText="Seguimiento operativo" prefWidth="300" accessibleText="Nota de seguimiento sin información sensible"/></VBox>
@@ -60,29 +70,32 @@
                                     <children>
                                         <CheckBox fx:id="consentCheck" text="Autorizó contacto telefónico manual" />
                                         <CheckBox fx:id="remindersCheck" text="Habilitar seguimiento interno semanal" />
-                                        <Button wrapText="true" text="Guardar seguimiento" onAction="#handleSaveProfile" />
+                                        <Button fx:id="saveProfileButton" wrapText="true" text="Guardar seguimiento" onAction="#handleSaveProfile" />
                                     </children>
                                 </FlowPane>
-                                <Label text="Seguimiento del cliente" style="-fx-font-weight: bold;" />
-                                <TableView fx:id="historyTable" prefHeight="120.0" minHeight="90.0">
+                                </VBox>
+                                <Label fx:id="historyTitleLabel" text="Historial del cliente consultado" styleClass="section-title" wrapText="true" />
+                                <TableView fx:id="historyTable" accessibleText="Historial del cliente cuya consulta fue exitosa" prefHeight="190.0" minHeight="150.0">
                                     <columns>
-                                        <TableColumn fx:id="historyDateColumn" text="Fecha" prefWidth="150.0" />
-                                        <TableColumn fx:id="historyEventColumn" text="Evento" prefWidth="160.0" />
+                                        <TableColumn fx:id="historyDateColumn" text="Fecha y hora" prefWidth="175.0" />
+                                        <TableColumn fx:id="historyEventColumn" text="Evento registrado" prefWidth="210.0" />
                                         <TableColumn fx:id="historyNoteColumn" text="Nota" prefWidth="520.0" />
                                     </columns>
                                 </TableView>
                                 <FlowPane hgap="8" vgap="10">
                                     <children>
-                                        <Button wrapText="true" text="Preparar seguimiento semanal" onAction="#handlePrepareReminders" />
+                                        <Button fx:id="prepareRemindersButton" wrapText="true" text="Preparar seguimiento semanal" onAction="#handlePrepareReminders" />
                                         <Button wrapText="true" text="Consultar seguimientos" onAction="#handleRefreshReminders" />
                                         <Button wrapText="true" text="Actualizar auditoría" onAction="#handleRefreshAudit" />
                                     </children>
                                 </FlowPane>
+                                <Label text="Seguimientos internos preparados y avisos históricos" wrapText="true" styleClass="section-title" />
+                                <Label text="Los estados de entrega históricos no acreditan una llamada ni una gestión manual. Esta pantalla no envía correo." wrapText="true" styleClass="followup-help" />
                                 <TableView fx:id="remindersTable" prefHeight="150.0" minHeight="110.0">
                                     <columns>
                                         <TableColumn fx:id="reminderCustomerColumn" text="ID cliente" prefWidth="150.0" />
                                         <TableColumn fx:id="reminderChannelColumn" text="Canal" prefWidth="130.0" />
-                                        <TableColumn fx:id="reminderStatusColumn" text="Estado" prefWidth="180.0" />
+                                        <TableColumn fx:id="reminderStatusColumn" text="Estado del aviso" prefWidth="320.0" />
                                         <TableColumn fx:id="reminderBalanceColumn" text="Saldo revisado" prefWidth="160.0" />
                                         <TableColumn fx:id="reminderAttemptColumn" text="Intento" prefWidth="280.0" />
                                     </columns>

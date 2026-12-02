@@ -155,3 +155,15 @@
 .purchase-editor:disabled .text-field:disabled, .purchase-editor:disabled .combo-box:disabled {
     -fx-opacity: 0.9; -fx-background-color: #edf2f7; -fx-text-fill: #334b65;
 }
+
+/* Seguimiento: estados de consulta independientes de los resultados de escritura. */
+.collections-workspace .followup-query { -fx-padding: 9; -fx-background-radius: 7;
+    -fx-text-fill: #193b65; -fx-background-color: #e7f0ff; }
+.collections-workspace .query-updated { -fx-background-color: #e9f4ef; -fx-text-fill: #18563b; }
+.collections-workspace .query-failed { -fx-background-color: #fceceb; -fx-text-fill: #8a2925; }
+.collections-workspace .query-stale { -fx-background-color: #fff6db; -fx-text-fill: #654b08; }
+.collections-workspace .followup-help { -fx-text-fill: #425c7c; }
+.collections-workspace .followup-editor { -fx-padding: 12; -fx-background-color: white;
+    -fx-background-radius: 10; -fx-border-color: #d8b55b; -fx-border-radius: 10; }
+.collections-workspace .followup-editor:disabled { -fx-opacity: 1; }
+.collections-workspace .followup-editor:disabled .label { -fx-opacity: 1; }
