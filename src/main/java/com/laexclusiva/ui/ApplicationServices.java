@@ -206,7 +206,7 @@ public final class ApplicationServices {
         ProductService products = new ProductService(productRepository);
         InventoryService inventory = new InventoryService(products, inventoryRepository, movements);
         SaleService saleService = new SaleService(saleRepository, products, inventory, customers, sellers,
-                businessClock).requireAuthenticatedSales();
+                businessClock).requireAuthenticatedSales(identity.authorization());
         var sales = new InMemorySalesWorkflow(saleService, customers);
         var generalDebt = new InMemoryCustomerGeneralDebtWorkflow(customers, sales);
         generalDebtReference.set(generalDebt);
@@ -258,7 +258,7 @@ public final class ApplicationServices {
                 movementRepository, inventoryAdjuster, transactions);
         SalesWorkflow sales = new JdbcSalesWorkflow(productRepository, customerRepository, sellerRepository,
                 saleRepository, saleRepository, debtQuery, customerBalances, inventoryAdjuster,
-                movementRepository, transactions, cashRepository, businessClock).requireAuthenticatedSales();
+                movementRepository, transactions, cashRepository, businessClock).requireAuthenticatedSales(identity.authorization());
         var generalDebt = new CustomerGeneralDebtWorkflowJdbc(customerRepository,
                 debtQuery, customerBalances, generalDebtRepository, cashRepository, transactions, businessClock);
         var generalObligations = new CustomerGeneralObligationService(generalDebt,

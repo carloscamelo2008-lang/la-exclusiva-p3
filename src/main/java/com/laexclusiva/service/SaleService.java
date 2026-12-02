@@ -25,15 +25,17 @@ import java.util.List;
  * {@link CustomerService} los cambios de existencias y saldo asociados.
  */
 public class SaleService {
-    private boolean requireAuthenticatedSales;
+    private AuthorizationService saleAuthorization;
 
-    void authorizeSeller(String sellerId) {
-        AuthorizationService.requireSaleSeller(sellerId, requireAuthenticatedSales);
+    Long authorizeSeller(String sellerId) {
+        return saleAuthorization == null ? AuthorizationService.saleRegistrationActor(sellerId)
+                : Long.valueOf(saleAuthorization.requireSaleRegistration(sellerId));
     }
 
     /** Activa la exigencia de actor para la composición de la aplicación. */
-    public SaleService requireAuthenticatedSales() {
-        requireAuthenticatedSales = true;
+    public SaleService requireAuthenticatedSales(AuthorizationService authorization) {
+        java.util.Objects.requireNonNull(authorization).requireSessionAuthority();
+        saleAuthorization = authorization;
         return this;
     }
 
@@ -115,7 +117,7 @@ public class SaleService {
 
     Sale registerSale(List<StockRequest> lines, String sellerId, String customerId,
                       BigDecimal initialPayment, PaymentMethod paymentMethod) {
-        authorizeSeller(sellerId);
+        Long actor = authorizeSeller(sellerId);
         List<StockRequest> requests = validateAndCopyRequests(lines);
         requireIdentifier(sellerId, "El identificador del vendedor es obligatorio.");
 
@@ -140,7 +142,7 @@ public class SaleService {
         }
 
         Sale sale = new Sale(BusinessTime.now(clock), seller, customer, saleLines, initialPayment,
-                AuthorizationService.operationUserId(), paymentMethod);
+                actor, paymentMethod, actor);
         if (saleRepository.findById(sale.getId()).isPresent()) {
             throw new IllegalStateException("Ya existe una venta con el ID " + sale.getId() + ".");
         }
