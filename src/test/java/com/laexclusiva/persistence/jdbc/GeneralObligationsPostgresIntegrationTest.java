@@ -55,7 +55,9 @@ class GeneralObligationsPostgresIntegrationTest {
     private String customer;
     private String prefix;
     private long actor;
+    private long workerActor;
     private UserSession session;
+    private UserSession workerSession;
     private AuthorizationService authorization;
     private boolean saleFixtures;
 
@@ -87,6 +89,7 @@ class GeneralObligationsPostgresIntegrationTest {
         prefix = "ob-" + UUID.randomUUID().toString().replace("-", "");
         customer = prefix;
         String password = UUID.randomUUID().toString();
+        String workerPassword = UUID.randomUUID().toString();
         transactions.inTransaction(() -> {
             customers.save(new Customer(customer, "Cliente de pruebas", Long.toUnsignedString(UUID.randomUUID()
                     .getMostSignificantBits()), "Dirección de pruebas"));
@@ -94,9 +97,14 @@ class GeneralObligationsPostgresIntegrationTest {
                     INSERT INTO public.user_account (username, password_hash, role, created_at)
                     VALUES (?, ?, 'ADMINISTRATOR', CURRENT_TIMESTAMP) RETURNING id
                     """, prefix, PasswordHasher.hash(password)).longValueExact();
+            workerActor = scalar("""
+                    INSERT INTO public.user_account (username, password_hash, role, created_at)
+                    VALUES (?, ?, 'WORKER', CURRENT_TIMESTAMP) RETURNING id
+                    """, prefix + "-worker", PasswordHasher.hash(workerPassword)).longValueExact();
             return null;
         });
         session = authentication.createSession(prefix, password).orElseThrow();
+        workerSession = authentication.createSession(prefix + "-worker", workerPassword).orElseThrow();
     }
 
     @AfterEach
@@ -116,6 +124,7 @@ class GeneralObligationsPostgresIntegrationTest {
             }
             execute("DELETE FROM public.customer WHERE id = ?", customer);
             execute("DELETE FROM public.user_account WHERE id = ?", actor);
+            execute("DELETE FROM public.user_account WHERE id = ?", workerActor);
             return null;
         });
     }
@@ -174,6 +183,22 @@ class GeneralObligationsPostgresIntegrationTest {
         assertEquals(second, items.get(1).obligation());
         assertEquals(GeneralObligation.Status.OPEN, items.get(1).obligation().status());
         assertEquals(0, items.get(1).payments().size());
+        assertEquals(1, receiptCount());
+    }
+
+    @Test
+    void workerCannotCreateAnObligationButCanReadAndPayWithOwnIdentity() {
+        var obligation = service.create(session, customer, "Envases", money("40.00"), prefix + "-admin-create");
+
+        assertEquals(1, service.findByCustomer(workerSession, customer).individual().size());
+        assertThrows(SecurityException.class, () ->
+                service.create(workerSession, customer, "Transporte", money("10.00"), prefix + "-worker-create"));
+        var payment = service.pay(workerSession, obligation.id(), money("10.00"), PaymentMethod.EFECTIVO,
+                prefix + "-worker-payment");
+
+        assertEquals(workerActor, payment.receivedByUserId());
+        assertEquals(money("30.00"), service.findByCustomer(session, customer)
+                .individual().get(0).obligation().pendingAmount());
         assertEquals(1, receiptCount());
     }
 

@@ -2,7 +2,7 @@
 # No ejecutado durante preparación. Requiere autorización para las escrituras de las pruebas.
 set -euo pipefail
 case "${LAB_SOURCE_BRANCH:-}:${IDENTITY_LAB_AUTHORIZED:-}" in
-  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial|feature/commercial-reports:pr33-reports|feature/ui-individual-debts:pr36-portfolio|feature/jesus-general-obligations:pr37-obligations|feature/jesus-commercial-startup:pr39-startup|feature/jesus-consistent-account-statement:pr40-account-statement|feature/jesus-account-statement-line-items:pr41-line-items) ;;
+  feature/daniel-identity-users:pr22|feature/identity-app-integration:pr24|feature/purchases-app-integration:purchases|feature/smart-reminders-security:collections|feature/jesus-customers-crud:pr29-customers|feature/jesus-db-deployment:pr30-deployment|feature/commercial-transformation:pr31-commercial|feature/commercial-reports:pr33-reports|feature/ui-individual-debts:pr36-portfolio|feature/jesus-general-obligations:pr37-obligations|feature/jesus-commercial-startup:pr39-startup|feature/jesus-consistent-account-statement:pr40-account-statement|feature/jesus-account-statement-line-items:pr41-line-items|feature/financial-acceptance-baseline:financial-acceptance) ;;
   *) echo "Rama sin autorización para el laboratorio" >&2; exit 2 ;;
 esac
 if [[ "${LAB_SCENARIO:-identity}" == commercial &&
@@ -81,6 +81,12 @@ case "${LAB_SCENARIO:-identity}" in
       -Dlaexclusiva.test.postgres.collections=true \
       -Dlaexclusiva.test.postgres.commercialReports=true \
       test
+    ;;
+  financial)
+    mvn -o \
+      '-Dtest=FinancialOperationsPostgresIntegrationTest,GeneralObligationsPostgresIntegrationTest,JdbcSalesWorkflowPostgresIntegrationTest,CommercialReportQueryJdbcPostgresIntegrationTest,SaleRepositoryJdbcPostgresIntegrationTest,CustomerDebtQueryJdbcPostgresIntegrationTest' \
+      -Dlaexclusiva.test.postgres.applicationServices=true \
+      -Dlaexclusiva.test.postgres.commercialReports=true test
     ;;
   incomplete)
     mvn -o \
