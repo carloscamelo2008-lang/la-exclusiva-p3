@@ -98,8 +98,19 @@ try {
     $failedStage = 'instalación de migraciones V001–V115 en el laboratorio'
     $installPath = Join-Path $repoRoot 'database/deployment/install.psql'
     $installContent = Get-Content -LiteralPath $installPath -Raw -ErrorAction Stop
-    $migrationNames = @([regex]::Matches($installContent, '(?m)^\\ir\s+\.\./migrations/([A-Za-z0-9_.-]+\.sql)\s*$') | ForEach-Object { $_.Groups[1].Value })
-    if ($migrationNames.Count -ne 19) { throw 'El instalador no contiene las 19 migraciones comerciales esperadas hasta V115.' }
+    $migrationNameList = New-Object 'System.Collections.Generic.List[string]'
+    $includePrefix = '\ir ../migrations/'
+    foreach ($line in ($installContent -split '\r?\n')) {
+        $trimmedLine = $line.Trim()
+        if ($trimmedLine.StartsWith('\ir ', [System.StringComparison]::Ordinal)) {
+            if (-not $trimmedLine.StartsWith($includePrefix, [System.StringComparison]::Ordinal)) { throw 'El instalador contiene una inclusión de migración fuera de la ruta esperada.' }
+            $migrationName = $trimmedLine.Substring($includePrefix.Length)
+            if ($migrationName -notmatch '^[A-Za-z0-9_.-]+\.sql$') { throw 'El instalador contiene un nombre de migración no permitido.' }
+            $migrationNameList.Add($migrationName)
+        }
+    }
+    $migrationNames = $migrationNameList.ToArray()
+    if ($migrationNames.Count -ne 19) { throw ('El instalador contiene {0} inclusiones; se esperaban las 19 migraciones comerciales hasta V115.' -f $migrationNames.Count) }
     $labInstallContent = $installContent
     $migrationStagingDirectory = Join-Path $runRoot 'migrations'
     New-Item -ItemType Directory -Path $migrationStagingDirectory -ErrorAction Stop | Out-Null
