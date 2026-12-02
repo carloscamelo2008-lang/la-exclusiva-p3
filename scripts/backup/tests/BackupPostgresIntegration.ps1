@@ -256,6 +256,15 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
             if ([string]::IsNullOrWhiteSpace($detail)) { $detail = 'El cliente del laboratorio no devolvió diagnóstico.' }
             throw ('Herramienta PostgreSQL del laboratorio (' + $tool + ') falló con código ' + $nativeCode + ': ' + $detail)
         }
+        if ($tool -eq 'psql') {
+            $queryIndex = [Array]::IndexOf($mapped.ToArray(), '-c')
+            if ($queryIndex -ge 0 -and $queryIndex + 1 -lt $mapped.Count -and $mapped[$queryIndex + 1] -match 'inet_server_addr\(\)') {
+                $endpointResult = $nativeText.Trim()
+                if ($endpointResult -notmatch '^la_exclusiva_test\|(127\.0\.0\.1|::1)\|55432\|180\d+$') {
+                    throw ('La consulta de endpoint del laboratorio devolvió un resultado inesperado: ' + $endpointResult)
+                }
+            }
+        }
         return [pscustomobject]@{ ExitCode = $nativeCode; Output = $nativeText }
     }.GetNewClosure()
     Set-BackupNativeCommandOverride -CommandRunner $runner
