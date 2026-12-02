@@ -367,6 +367,14 @@ def run_application():
 def restart_financial_persistence():
     marker = f"financial-restart-{ENV['GITHUB_RUN_ID']}-{ENV['GITHUB_RUN_ATTEMPT']}-{secrets.token_hex(6)}"
     assert len(marker) <= 64
+
+    def scalar(query, check=True):
+        result = psql(query=query, check=check)
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        return result, lines[-1] if lines else ""
+
+    _, initial = scalar(f"SELECT count(*) FROM public.cash_movement WHERE idempotency_key = '{marker}'")
+    assert initial == "0", initial
     save("financial-restart-insert.log", psql(query=f"""
         INSERT INTO public.cash_movement
             (direction, category, amount, occurred_at, description, idempotency_key,
@@ -375,8 +383,8 @@ def restart_financial_persistence():
                 'Fixture ficticio de persistencia tras reinicio', '{marker}', repeat('a', 64),
                 'MANUAL', '{marker}')
     """).stdout)
-    before = psql(query=f"SELECT count(*) || '|' || sum(amount)::numeric(19,2)::text "
-                    f"FROM public.cash_movement WHERE idempotency_key = '{marker}'").stdout.strip()
+    _, before = scalar(f"SELECT count(*) || '|' || sum(amount)::numeric(19,2)::text "
+                       f"FROM public.cash_movement WHERE idempotency_key = '{marker}'")
     assert before == "1|7.00", before
     container = verified
     inspect_container(container)
@@ -384,11 +392,11 @@ def restart_financial_persistence():
     assert compose("ps", "-q", "postgres").stdout.strip() == container
     after = None
     for _ in range(30):
-        result = psql(query=f"SELECT count(*) || '|' || sum(amount)::numeric(19,2)::text "
-                           f"FROM public.cash_movement WHERE idempotency_key = '{marker}'", check=False)
+        result, after = scalar(f"SELECT count(*) || '|' || sum(amount)::numeric(19,2)::text "
+                               f"FROM public.cash_movement WHERE idempotency_key = '{marker}'", check=False)
         if result.returncode == 0:
-            after = result.stdout.strip()
             break
+        after = None
         time.sleep(1)
     assert after == "1|7.00", f"El movimiento sintético no sobrevivió al reinicio PostgreSQL: {after!r}"
     save("financial-restart-after.log", result.stdout)
