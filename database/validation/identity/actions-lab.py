@@ -27,6 +27,7 @@ AUTHORIZED_BRANCHES = {
     "feature/commercial-transformation": "pr31-commercial",
     "feature/commercial-reports": "pr33-reports",
     "feature/sale-actor-persistence": "pr45-sale-actor",
+    "feature/commercial-sales-integration-acceptance": "pr46-sales-acceptance",
     "feature/ui-individual-debts": "pr36-portfolio",
     "feature/jesus-general-obligations": "pr37-obligations",
     "feature/jesus-commercial-startup": "pr39-startup",
@@ -86,8 +87,47 @@ if expected_authorization == "pr45-sale-actor":
         raise SystemExit("El checkout no coincide con el HEAD del PR de H1.")
     ENV.update(LAB_PR_NUMBER="45", LAB_VERIFIED_HEAD=checked_out,
                LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
+if expected_authorization == "pr46-sales-acceptance":
+    pr = payload.get("pull_request", {}) if event == "pull_request" else {}
+    source_head = ENV.get("LAB_SOURCE_HEAD", "")
+    head_repository = pr.get("head", {}).get("repo") or {}
+    base_repository = pr.get("base", {}).get("repo") or {}
+    external_database_environment = (
+        "LAEXCLUSIVA_DB_URL", "LAEXCLUSIVA_TEST_DB_URL", "LAEXCLUSIVA_DB_USER",
+        "LAEXCLUSIVA_DB_PASSWORD", "LAEXCLUSIVA_LAB_SECRET_FILE", "PGHOST", "PGPORT",
+        "PGDATABASE", "PGUSER", "PGPASSWORD", "PGSERVICE", "PGSERVICEFILE", "PGPASSFILE",
+    )
+    if (event != "pull_request"
+            or payload.get("number") != 46 or pr.get("number") != 46 or pr.get("state") != "open"
+            or ENV.get("GITHUB_REPOSITORY") != "carloscamelo2008-lang/la-exclusiva-p3"
+            or branch != "feature/commercial-sales-integration-acceptance"
+            or pr.get("head", {}).get("ref") != branch
+            or head_repository.get("full_name") != ENV["GITHUB_REPOSITORY"]
+            or head_repository.get("fork") is not False
+            or pr.get("base", {}).get("ref") != "develop"
+            or base_repository.get("full_name") != ENV["GITHUB_REPOSITORY"]
+            or ENV.get("GITHUB_BASE_REF") != "develop"
+            or ENV.get("GITHUB_HEAD_REF") != "feature/commercial-sales-integration-acceptance"
+            or ENV.get("GITHUB_REF") != "refs/pull/46/merge"
+            or ENV.get("LAB_SCENARIO") != "sales-acceptance"
+            or not re.fullmatch(r"[0-9a-f]{40}", source_head)
+            or head.get("sha") != source_head
+            or any(ENV.get(key) for key in external_database_environment)):
+        raise SystemExit("El laboratorio de ventas requiere exactamente el PR 46, su HEAD y PostgreSQL efímero.")
+    checked_out = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if checked_out != source_head:
+        raise SystemExit("El checkout no coincide con el HEAD actual autorizado del PR 46.")
+    ENV.update(LAB_PR_NUMBER="46", LAB_VERIFIED_HEAD=checked_out,
+               LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"],
+               LAB_GITHUB_REF=ENV["GITHUB_REF"])
 if ENV.get("DOCKER_HOST") or ENV.get("DOCKER_CONTEXT"):
     raise SystemExit("No se permiten endpoints Docker alternativos.")
+if expected_authorization == "pr46-sales-acceptance":
+    context = subprocess.check_output(["docker", "context", "show"], cwd=ROOT, text=True).strip()
+    endpoint = json.loads(subprocess.check_output(
+        ["docker", "context", "inspect", "default"], cwd=ROOT, text=True))[0]["Endpoints"]["docker"]["Host"]
+    if context != "default" or endpoint != "unix:///var/run/docker.sock":
+        raise SystemExit("El laboratorio del PR 46 requiere el Docker local del runner.")
 if expected_authorization == "pr36-portfolio":
     source_head = ENV.get("LAB_SOURCE_HEAD", "")
     pr = payload.get("pull_request", {}) if event == "pull_request" else {}
@@ -296,14 +336,19 @@ def psql(files=(), query=None, check=True):
 
 
 def java_tests(cycle):
-    scenario = cycle if cycle in ("application", "financial", "incomplete", "commercial") else "identity"
+    scenario = cycle if cycle in ("application", "financial", "incomplete", "commercial", "sales-acceptance") else "identity"
     ENV["LAB_SCENARIO"] = scenario
     ENV["LAB_SOURCE_BRANCH"] = branch
     runner = (LAB / "run-java.sh").read_text(encoding="utf-8")
     selectors = re.search(rf"^  {scenario}\)\n\s+mvn -o[^\n]*\n\s+'-Dtest=([^']+)'",
                           runner, re.MULTILINE)
     assert selectors, f"No se encontraron las suites del escenario {scenario}"
-    expected_suites = set(selectors[1].split(","))
+    selected_tests = selectors[1].split(",")
+    expected_suites = {selector.split("#", 1)[0] for selector in selected_tests}
+    if expected_authorization == "pr46-sales-acceptance":
+        assert selected_tests == [
+            "JdbcSalesWorkflowPostgresIntegrationTest#concurrentSalesPersistDistinctActorsAndRetriesKeepHistoricalIdentity"
+        ], selected_tests
     compose("--profile", "java", "create", "--no-recreate", "java")
     java = compose("--profile", "java", "ps", "-aq", "java").stdout.strip()
     save(cycle + "-java-isolation.json", json.dumps(inspect_container(java, java=True), indent=2))
@@ -338,6 +383,24 @@ def java_tests(cycle):
         cases = ET.parse(actor_report).getroot().findall("testcase")
         assert any(case.get("name") == "concurrentSalesPersistDistinctActorsAndRetriesKeepHistoricalIdentity"
                    for case in cases), "Falta la prueba PostgreSQL del actor de venta."
+    if expected_authorization == "pr46-sales-acceptance":
+        test_name = "concurrentSalesPersistDistinctActorsAndRetriesKeepHistoricalIdentity"
+        assert scenario == "sales-acceptance"
+        assert executed == {"JdbcSalesWorkflowPostgresIntegrationTest"}
+        actor_report = next(file for file in suites
+                            if file.name.endswith(".JdbcSalesWorkflowPostgresIntegrationTest.xml"))
+        cases = ET.parse(actor_report).getroot().findall("testcase")
+        assert len(cases) == 1 and cases[0].get("name") == test_name, {
+            "expected": test_name, "executed": [case.get("name") for case in cases]}
+        assert all(int(cases[0].attrib.get(key, "0")) == 0 for key in ("failures", "errors", "skipped"))
+        report["sales_acceptance_test"] = {
+            "class": "JdbcSalesWorkflowPostgresIntegrationTest",
+            "test": test_name,
+            "tests": totals["tests"],
+            "failures": totals["failures"],
+            "errors": totals["errors"],
+            "skipped": totals["skipped"],
+        }
     if scenario == "commercial":
         if expected_authorization == "pr45-sale-actor":
             assert "PostgresStartupVerifierIntegrationTest" in executed
@@ -487,6 +550,14 @@ def main():
         run_financial_acceptance()
         report["completed"] = True
         return
+    if expected_authorization == "pr46-sales-acceptance":
+        start("application")
+        save("application-schema.log", psql(["database/validation/identity/application.psql"]).stdout)
+        save("application-catalog.log", psql(["database/validation/identity/inspect.psql"]).stdout)
+        java_tests("sales-acceptance")
+        cleanup()
+        report["completed"] = True
+        return
     if expected_authorization == "pr45-sale-actor":
         run_application()
         start("commercial")
@@ -561,7 +632,11 @@ finally:
         if "--cleanup" not in sys.argv:
             save("summary.json", json.dumps(report, indent=2))
             if report["completed"] and report.get("destroyed"):
-                if expected_authorization == "financial-acceptance":
+                if expected_authorization == "pr46-sales-acceptance":
+                    result = report["sales_acceptance_test"]
+                    print("PR 46 sales acceptance: " + json.dumps(result), flush=True)
+                    print("Laboratorio del PR 46 completado y destruido.", flush=True)
+                elif expected_authorization == "financial-acceptance":
                     financial = next(c for c in report["cycles"] if c["scenario"] == "financial")
                     print(f"Finanzas: {financial['suites']} suites y {financial['java']['tests']} pruebas PostgreSQL.", flush=True)
                     print(report["postgres_restart_persistence"], flush=True)
@@ -569,7 +644,7 @@ finally:
                 else:
                     application = next(c for c in report["cycles"] if c["scenario"] == "application")
                     print(f"Aplicacion: {application['suites']} suites y {application['java']['tests']} pruebas PostgreSQL.", flush=True)
-                if expected_authorization in STATEMENT_PRS or expected_authorization == "pr45-sale-actor":
-                    print("Laboratorio completado y destruido.", flush=True)
-                elif expected_authorization != "financial-acceptance":
-                    print("Laboratorio completado y destruido; recuperación aprobada.", flush=True)
+                    if expected_authorization in STATEMENT_PRS or expected_authorization == "pr45-sale-actor":
+                        print("Laboratorio completado y destruido.", flush=True)
+                    else:
+                        print("Laboratorio completado y destruido; recuperación aprobada.", flush=True)
