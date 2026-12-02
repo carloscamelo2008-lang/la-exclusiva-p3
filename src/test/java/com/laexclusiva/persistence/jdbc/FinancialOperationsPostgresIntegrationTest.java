@@ -218,7 +218,7 @@ class FinancialOperationsPostgresIntegrationTest {
         memory.inventory().addStock(memoryProductId, 0, 2, "Fixture de concordancia en memoria");
         memory.generalDebt().registerDebt(memoryCustomerId, new BigDecimal("30.00"), "Ajuste",
                 "Deuda general ficticia", "memory-general-debt");
-        IdentityTestFixture identity = new IdentityTestFixture();
+        IdentityTestFixture identity = new IdentityTestFixture(memory);
         var administrator = identity.issue(UserRole.ADMINISTRATOR).session();
         Sale memorySale = identity.authorization().execute(administrator, Permission.REGISTER_SALE, () ->
                 memory.sales().registerSale(List.of(new StockRequest(memoryProductId, SalePresentation.UNIT, 1)),
