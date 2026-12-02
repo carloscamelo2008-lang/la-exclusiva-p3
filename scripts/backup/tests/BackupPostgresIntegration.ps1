@@ -96,9 +96,18 @@ try {
     if (-not $ready) { throw 'PostgreSQL fuente no quedó listo en 30 segundos.' }
 
     $failedStage = 'instalación de migraciones V001–V115 en el laboratorio'
-    $databaseSource = Join-Path $repoRoot 'database'
-    [void](Invoke-DockerChecked -Arguments @('cp',$databaseSource,($containerName + ':/tmp/')) -Operation 'Copia de migraciones ficticias')
-    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/tmp/database/deployment/install.psql') -Operation 'Instalación de migraciones')
+    $installPath = Join-Path $repoRoot 'database/deployment/install.psql'
+    $installContent = Get-Content -LiteralPath $installPath -Raw -ErrorAction Stop
+    $migrationNames = @([regex]::Matches($installContent, '(?m)^\\ir\s+\.\./migrations/([A-Za-z0-9_.-]+\.sql)\s*$') | ForEach-Object { $_.Groups[1].Value })
+    if ($migrationNames.Count -ne 19) { throw 'El instalador no contiene las 19 migraciones comerciales esperadas hasta V115.' }
+    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'mkdir','-p','/tmp/laexclusiva-database/deployment','/tmp/laexclusiva-database/migrations') -Operation 'Preparación de migraciones')
+    [void](Invoke-DockerChecked -Arguments @('cp',$installPath,($containerName + ':/tmp/laexclusiva-database/deployment/install.psql')) -Operation 'Copia del instalador comercial')
+    foreach ($migrationName in $migrationNames) {
+        $migrationPath = Join-Path (Join-Path $repoRoot 'database/migrations') $migrationName
+        if (-not (Test-Path -LiteralPath $migrationPath -PathType Leaf)) { throw ('Falta la migración declarada por el instalador: ' + $migrationName) }
+        [void](Invoke-DockerChecked -Arguments @('cp',$migrationPath,($containerName + ':/tmp/laexclusiva-database/migrations/' + $migrationName)) -Operation ('Copia de migración ' + $migrationName))
+    }
+    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/tmp/laexclusiva-database/deployment/install.psql') -Operation 'Instalación de migraciones')
 
     $fixtureSql = @'
 \set ON_ERROR_STOP on
