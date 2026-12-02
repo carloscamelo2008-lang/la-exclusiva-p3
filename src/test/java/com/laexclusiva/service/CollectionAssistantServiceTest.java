@@ -715,4 +715,44 @@ class CollectionAssistantServiceTest {
             @Override public <T> T inTransaction(java.util.function.Supplier<T> operation) { return operation.get(); }
         };
     }
+    @Test
+    void informationalCommitmentIsBoundToTheRequestedCustomerForBothAuthorizedRoles() throws Exception {
+        Fixture fixture = new Fixture(new FakeEmail(false, false), true, true, "fixture-verified-business-key");
+        fixture.customer("information-A", "100.00", List.of());
+        fixture.customer("information-B", "200.00", List.of());
+        fixture.service.saveProfile(fixture.admin.session(), "information-A", null, CollectionChannel.PHONE,
+                true, true, TODAY.plusDays(4), "ADMINISTRATIVE-NOTE-MUST-NOT-APPEAR");
+        fixture.service.saveProfile(fixture.admin.session(), "information-B", null, CollectionChannel.PHONE,
+                true, true, TODAY.plusDays(11), "OTHER-CUSTOMER-NOTE-MUST-NOT-APPEAR");
+        for (var actor : List.of(fixture.admin.session(), fixture.worker.session())) {
+            try (var document = Loader.loadPDF(fixture.service.statementPdf(actor, "information-A"))) {
+                String text = new PDFTextStripper().getText(document);
+                assertTrue(text.contains("Cliente: Cliente information-A (information-A)"));
+                assertTrue(text.contains("Compromiso de pago: " + TODAY.plusDays(4)));
+                assertFalse(text.contains(TODAY.plusDays(11).toString()));
+                assertTrue(text.contains("fixture-verified-business-key"));
+                assertFalse(text.contains("ADMINISTRATIVE-NOTE-MUST-NOT-APPEAR"));
+                assertFalse(text.contains("OTHER-CUSTOMER-NOTE-MUST-NOT-APPEAR"));
+                assertTrue(text.contains("Saldo total actualizado: COP $ 100,00"));
+            }
+        }
+        assertThrows(SecurityException.class, () -> fixture.service.profile(fixture.worker.session(), "information-A"));
+    }
+
+    @Test
+    void businessPaymentKeyIsNeverExposedWithoutBothExistingVerificationFlags() throws Exception {
+        String marker = "fixture-business-key-not-a-real-destination";
+        for (boolean owner : List.of(false, true)) for (boolean verified : List.of(false, true)) {
+            Fixture fixture = new Fixture(new FakeEmail(false, false), owner, verified, marker);
+            fixture.customer("information-key", "100.00", List.of());
+            for (var actor : List.of(fixture.admin.session(), fixture.worker.session())) {
+                try (var document = Loader.loadPDF(fixture.service.statementPdf(actor, "information-key"))) {
+                    String text = new PDFTextStripper().getText(document);
+                    assertEquals(owner && verified, text.contains(marker));
+                    assertTrue(text.contains("Saldo total actualizado: COP $ 100,00"));
+                }
+            }
+        }
+    }
+
 }

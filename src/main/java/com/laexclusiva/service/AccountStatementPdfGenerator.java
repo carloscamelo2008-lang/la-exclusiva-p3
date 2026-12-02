@@ -1,5 +1,6 @@
 package com.laexclusiva.service;
 
+import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.model.Sale;
 import com.laexclusiva.model.SalePayment;
 import java.io.ByteArrayOutputStream;
@@ -7,6 +8,7 @@ import java.io.IOException;
 import java.awt.Color;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -14,57 +16,89 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 
-/** Genera un PDF comercial con deuda de ventas y general separadas; no es factura electrónica DIAN. */
+/** Presentación informativa del snapshot autorizado; no consulta ni modifica información financiera. */
 public final class AccountStatementPdfGenerator {
     private static final float LEFT = 48;
-    private static final float TOP = 790;
-    private static final float LEADING = 16;
-    private static final float CONTENT_WIDTH = PDRectangle.A4.getWidth() - LEFT * 2;
+    private static final float WIDTH = PDRectangle.A4.getWidth() - LEFT * 2;
+    private static final float CONTENT_TOP = 674;
+    private static final float BOTTOM = 102;
+    private static final Color BLUE = new Color(12, 48, 101);
+    private static final Color GOLD = new Color(193, 145, 39);
+    private static final Color INK = new Color(34, 47, 65);
+    private static final Color PALE = new Color(237, 243, 251);
+    private static final String NOTICE = "Documento informativo. No equivale a factura electrónica.";
     private final PDType1Font regular = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
     private final PDType1Font bold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
+    private record Row(String text, boolean heading, boolean highlight) { }
 
-    /** Produce bytes efímeros que pueden previsualizarse o adjuntarse a un mensaje consentido. */
     public byte[] generate(AccountStatementData data) {
         if (data == null) throw new IllegalArgumentException("Los datos del estado de cuenta son obligatorios.");
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            List<String> lines = wrapLines(lines(data));
-            PDPage page = new PDPage(PDRectangle.A4);
-            document.addPage(page);
-            int linesOnPage = 0;
-            PDPageContentStream stream = new PDPageContentStream(document, page);
+            PDImageXObject logo;
+            try (var image = AccountStatementPdfGenerator.class.getResourceAsStream(
+                    "/com/laexclusiva/ui/images/brand/logo-official.jpeg")) {
+                if (image == null) throw new IOException("Recurso de identidad no disponible.");
+                logo = JPEGFactory.createFromStream(document, image);
+            }
+            PDPageContentStream stream = null;
+            float y = 0;
+            String section = "";
             try {
-                stream.beginText();
-                stream.setLeading(LEADING);
-                stream.newLineAtOffset(LEFT, TOP);
-                for (String line : lines) {
-                    if (linesOnPage == 47) {
-                        stream.endText();
-                        stream.close();
-                        page = new PDPage(PDRectangle.A4);
-                        document.addPage(page);
-                        linesOnPage = 0;
-                        stream = new PDPageContentStream(document, page);
-                        stream.beginText();
-                        stream.setLeading(LEADING);
-                        stream.newLineAtOffset(LEFT, TOP);
+                for (Row row : rows(data)) {
+                    PDType1Font font = row.heading() || row.highlight() ? bold : regular;
+                    float size = row.heading() ? 11 : 10;
+                    List<String> lines = wrap(pdfText(row.text()), font, size, WIDTH - 24);
+                    // Reserve a following line for headings; long paragraphs can continue on the next page.
+                    float needed = row.heading() ? 48 : 22;
+                    if (stream == null || y - needed < BOTTOM) {
+                        if (stream != null) stream.close();
+                        stream = newPage(document, data, logo);
+                        y = CONTENT_TOP;
+                        if (!section.isEmpty() && !row.heading()) {
+                            text(stream, section + " (continuación)", LEFT + 12, y, bold, 10, BLUE);
+                            y -= 28;
+                        }
                     }
-                    if (line.startsWith("Estado de cuenta") && document.getNumberOfPages() == 1) {
-                        stream.setFont(bold, 14);
-                        stream.setNonStrokingColor(new Color(31, 78, 121));
-                    } else {
-                        stream.setFont(regular, 10);
-                        stream.setNonStrokingColor(Color.BLACK);
+                    if (row.heading()) section = row.text();
+                    if (row.heading()) y -= 8;
+                    for (String line : lines) {
+                        if (y - 18 < BOTTOM) {
+                            stream.close();
+                            stream = newPage(document, data, logo);
+                            y = CONTENT_TOP;
+                            text(stream, section + " (continuación)", LEFT + 12, y, bold, 10, BLUE);
+                            y -= 28;
+                        }
+                        if (row.heading() || row.highlight()) {
+                            stream.setNonStrokingColor(row.heading() ? BLUE : PALE);
+                            stream.addRect(LEFT, y - 6, WIDTH, 21);
+                            stream.fill();
+                        }
+                        text(stream, line, LEFT + 12, y, font, size, row.heading() ? Color.WHITE : INK);
+                        y -= row.heading() ? 25 : 16;
                     }
-                    stream.showText(line);
-                    stream.newLine();
-                    linesOnPage++;
+                    y -= 6;
                 }
-                stream.endText();
             } finally {
-                stream.close();
+                if (stream != null) stream.close();
+            }
+            int count = document.getNumberOfPages();
+            for (int index = 0; index < count; index++) {
+                try (var footer = new PDPageContentStream(document, document.getPage(index),
+                        PDPageContentStream.AppendMode.APPEND, true, true)) {
+                    footer.setStrokingColor(GOLD);
+                    footer.moveTo(LEFT, 91);
+                    footer.lineTo(LEFT + WIDTH, 91);
+                    footer.stroke();
+                    text(footer, NOTICE, LEFT, 74, regular, 8, INK);
+                    text(footer, "Este documento no es factura electronica DIAN ni comprobante fiscal.", LEFT, 61, regular, 8, INK);
+                    text(footer, "Página " + (index + 1) + " de " + count, LEFT, 48, regular, 8, INK);
+                }
             }
             document.save(output);
             return output.toByteArray();
@@ -73,45 +107,99 @@ public final class AccountStatementPdfGenerator {
         }
     }
 
-    private static List<String> lines(AccountStatementData data) {
-        NumberFormat money = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("es-CO"));
-        List<String> result = new ArrayList<>();
-        result.add("Estado de cuenta - " + data.businessName());
-        result.add("Documento comercial informativo; no es factura electronica DIAN ni comprobante fiscal.");
-        result.add("Cliente: " + data.customer().getName() + " (" + data.customer().getId() + ")");
-        result.add("Generado: " + data.generatedDate());
-        result.add("");
-        result.add("VENTAS PENDIENTES");
-        for (Sale sale : data.pendingSales()) {
-            result.add("Venta " + sale.getId() + " | fecha " + sale.getCreatedAt().toLocalDate());
-            result.add("  Total: " + money.format(sale.calculateTotal()) + " | saldo: " + money.format(sale.calculateBalance()));
-            List<SalePayment> payments = sale.getPayments();
-            for (int index = 0; index < payments.size(); index++) {
-                SalePayment payment = payments.get(index);
-                String kind = index == 0 && payment.getTimestamp().equals(sale.getCreatedAt())
-                        ? "Pago inicial" : "Abono";
-                result.add("  " + kind + " " + payment.getTimestamp().toLocalDate() + ": "
-                        + money.format(payment.getAmount()));
-            }
-        }
-        result.add("");
-        result.add("Deuda de ventas: " + money.format(data.totalBalance().subtract(data.generalDebt()).max(BigDecimal.ZERO)));
-        result.add("Deuda general (no asociada a ventas): " + money.format(data.generalDebt()));
-        result.add("Saldo total actualizado: " + money.format(data.totalBalance()));
-        result.add("Compromiso de pago: " + (data.commitmentDate() == null ? "No registrado" : data.commitmentDate()));
-        result.add("Instrucciones: confirme con administracion el medio y titular antes de pagar.");
-        if (data.paymentKey() != null) result.add("Llave de pago configurada: " + data.paymentKey());
-        result.add("Los pagos incluidos constan como registrados hasta la fecha de generación; verifique cualquier pago posterior en el sistema.");
-        return result;
+    private PDPageContentStream newPage(PDDocument document, AccountStatementData data, PDImageXObject logo) throws IOException {
+        PDPage page = new PDPage(PDRectangle.A4);
+        document.addPage(page);
+        var stream = new PDPageContentStream(document, page);
+        stream.setNonStrokingColor(BLUE);
+        stream.addRect(0, 738, PDRectangle.A4.getWidth(), 104);
+        stream.fill();
+        float logoScale = Math.min(82f / logo.getWidth(), 82f / logo.getHeight());
+        float logoWidth = logo.getWidth() * logoScale;
+        float logoHeight = logo.getHeight() * logoScale;
+        stream.drawImage(logo, LEFT + WIDTH - logoWidth, 749 + (82 - logoHeight) / 2,
+                logoWidth, logoHeight);
+        text(stream, "LA EXCLUSIVA", LEFT, 802, bold, 19, Color.WHITE);
+        text(stream, "Estado de cuenta", LEFT, 774, regular, 15, Color.WHITE);
+        stream.setNonStrokingColor(GOLD);
+        stream.addRect(LEFT, 750, 76, 3);
+        stream.fill();
+        text(stream, "Generado: " + data.generatedDate() + " | " + data.generatedDate().format(
+                DateTimeFormatter.ofPattern("d 'de' MMMM 'de' uuuu", Locale.forLanguageTag("es-CO"))),
+                LEFT, 715, regular, 9, INK);
+        text(stream, "Información de cartera | Valores en pesos colombianos (COP)", LEFT, 696, regular, 9, INK);
+        return stream;
     }
 
-    private List<String> wrapLines(List<String> source) throws IOException {
-        List<String> result = new ArrayList<>();
-        for (String line : source) {
-            boolean title = line.startsWith("Estado de cuenta");
-            result.addAll(wrap(pdfText(line), title ? bold : regular, title ? 14 : 10));
+    private static List<Row> rows(AccountStatementData data) {
+        NumberFormat money = NumberFormat.getNumberInstance(Locale.forLanguageTag("es-CO"));
+        money.setMinimumFractionDigits(2);
+        money.setMaximumFractionDigits(2);
+        java.util.function.Function<BigDecimal, String> cop = value -> "COP $ " + money.format(value);
+        List<Row> rows = new ArrayList<>();
+        rows.add(new Row("Cliente: " + data.customer().getName() + " (" + data.customer().getId() + ")", false, false));
+        rows.add(new Row("RESUMEN FINANCIERO", true, false));
+        rows.add(new Row("Deuda de ventas: " + cop.apply(data.totalBalance().subtract(data.generalDebt()).max(BigDecimal.ZERO)), false, true));
+        rows.add(new Row("Deuda general (no asociada a ventas): " + cop.apply(data.generalDebt()), false, true));
+        rows.add(new Row("Saldo total actualizado: " + cop.apply(data.totalBalance()), false, true));
+        rows.add(new Row("La deuda general se presenta como saldo agregado, sin desglose de obligaciones individuales.", false, false));
+        rows.add(new Row("VENTAS PENDIENTES", true, false));
+        if (data.pendingSales().isEmpty()) rows.add(new Row("No hay ventas pendientes registradas en esta consulta.", false, false));
+        for (Sale sale : data.pendingSales()) {
+            rows.add(new Row("Venta " + sale.getId() + " | fecha " + sale.getCreatedAt().toLocalDate(), false, true));
+            rows.add(new Row("Total: " + cop.apply(sale.calculateTotal()) + " | Pagado: " + cop.apply(sale.calculateTotalPaid())
+                    + " | saldo: " + cop.apply(sale.calculateBalance()), false, false));
+            for (var line : sale.getLines()) {
+                String presentation = switch (line.getPresentation().code()) {
+                    case "UNIT" -> "Unidad";
+                    case "HALF_BASKET" -> "Media canasta";
+                    case "FULL_BASKET" -> "Canasta completa";
+                    default -> line.getPresentation().code();
+                };
+                rows.add(new Row(line.getProduct().getName() + " " + line.getProduct().getVolumeMl() + " ml | "
+                        + presentation + " x " + line.getQuantity() + " | " + cop.apply(line.getSubtotal()), false, false));
+            }
+            List<SalePayment> payments = sale.getPayments();
+            if (payments.isEmpty()) rows.add(new Row("Sin pagos registrados para esta venta.", false, false));
+            for (int index = 0; index < payments.size(); index++) {
+                SalePayment payment = payments.get(index);
+                String kind = index == 0 && payment.getTimestamp().equals(sale.getCreatedAt()) ? "Pago inicial" : "Abono";
+                rows.add(new Row(kind + " " + payment.getTimestamp().toLocalDate() + " "
+                        + payment.getTimestamp().format(DateTimeFormatter.ofPattern("HH:mm")) + ": "
+                        + cop.apply(payment.getAmount()) + " | Medio: " + method(payment.getPaymentMethod()), false, false));
+            }
         }
-        return result;
+        rows.add(new Row("COMPROMISO DE PAGO (INFORMATIVO)", true, false));
+        rows.add(new Row("Compromiso de pago: " + (data.commitmentDate() == null ? "No registrado" : data.commitmentDate()), false, false));
+        rows.add(new Row("El compromiso es informativo y no modifica los saldos del resumen financiero.", false, false));
+        rows.add(new Row("LLAVE DEL NEGOCIO (INFORMATIVA)", true, false));
+        // La ruta autorizada ya filtra esta información por configuración y verificación.
+        // El renderer no lee variables de entorno ni consulta perfiles o datos financieros.
+        rows.add(new Row(data.paymentKey() == null ? "Llave de pago: No disponible para este documento."
+                : "Llave de pago configurada: " + data.paymentKey(), false, false));
+        rows.add(new Row("Instrucciones: confirme con administración el medio y titular antes de pagar.", false, false));
+        rows.add(new Row("Los pagos incluidos constan como registrados hasta la fecha de generación; verifique cualquier pago posterior en el sistema.", false, false));
+        return rows;
+    }
+
+    private static String method(PaymentMethod method) {
+        if (method == null) return "No registrado";
+        return switch (method) {
+            case EFECTIVO -> "Efectivo";
+            case TRANSFERENCIA -> "Transferencia";
+            case TARJETA -> "Tarjeta";
+            case OTRO -> "Otro";
+        };
+    }
+
+    private static void text(PDPageContentStream stream, String value, float x, float y,
+                             PDType1Font font, float size, Color color) throws IOException {
+        stream.beginText();
+        stream.setFont(font, size);
+        stream.setNonStrokingColor(color);
+        stream.newLineAtOffset(x, y);
+        stream.showText(pdfText(value));
+        stream.endText();
     }
 
     private static String pdfText(String value) {
@@ -119,41 +207,25 @@ public final class AccountStatementPdfGenerator {
         return safe.replaceAll("[^\\x20-\\x7E\\xA0-\\xFF]", "?");
     }
 
-    private static List<String> wrap(String value, PDType1Font font, float fontSize) throws IOException {
-        if (value.isEmpty()) return List.of(value);
-        List<String> wrapped = new ArrayList<>();
-        String remaining = value;
+    private static List<String> wrap(String value, PDType1Font font, float size, float width) throws IOException {
+        List<String> result = new ArrayList<>();
+        String remaining = value.strip();
         while (!remaining.isEmpty()) {
-            float width = 0;
             int cut = 0;
-            int lastSpace = 0;
-            for (int offset = 0; offset < remaining.length();) {
-                int codePoint = remaining.codePointAt(offset);
-                int next = offset + Character.charCount(codePoint);
-                String glyph = new String(Character.toChars(codePoint));
-                float glyphWidth = font.getStringWidth(glyph) * fontSize / 1000f;
-                if (width + glyphWidth > CONTENT_WIDTH) break;
-                width += glyphWidth;
-                cut = next;
-                if (Character.isWhitespace(codePoint) && !remaining.substring(0, next).isBlank()) {
-                    lastSpace = next;
-                }
-                offset = next;
+            int space = 0;
+            float used = 0;
+            while (cut < remaining.length()) {
+                float next = font.getStringWidth(remaining.substring(cut, cut + 1)) * size / 1000;
+                if (used + next > width) break;
+                used += next;
+                if (remaining.charAt(cut) == ' ') space = cut;
+                cut++;
             }
-            if (cut == remaining.length()) {
-                wrapped.add(remaining);
-                break;
-            }
-            if (cut == 0) cut = Character.charCount(remaining.codePointAt(0));
-            int breakAt = lastSpace > 0 ? lastSpace : cut;
-            String segment = remaining.substring(0, breakAt).stripTrailing();
-            if (segment.isEmpty()) {
-                breakAt = cut;
-                segment = remaining.substring(0, breakAt).stripTrailing();
-            }
-            wrapped.add(segment);
-            remaining = "  " + remaining.substring(breakAt).stripLeading();
+            if (cut == remaining.length()) { result.add(remaining); break; }
+            int split = space > 0 ? space : Math.max(1, cut);
+            result.add(remaining.substring(0, split).stripTrailing());
+            remaining = remaining.substring(split).stripLeading();
         }
-        return wrapped;
+        return result.isEmpty() ? List.of("") : result;
     }
 }
