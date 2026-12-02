@@ -99,7 +99,7 @@ try {
     [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'mkdir','-p','/tmp/laexclusiva-database') -Operation 'Preparación de migraciones')
     $databaseSource = (Join-Path $repoRoot 'database') + [System.IO.Path]::DirectorySeparatorChar + '.'
     [void](Invoke-DockerChecked -Arguments @('cp',$databaseSource,($containerName + ':/tmp/laexclusiva-database/')) -Operation 'Copia de migraciones ficticias')
-    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-U','postgres','-d','la_exclusiva_test','-f','/tmp/laexclusiva-database/deployment/install.psql') -Operation 'Instalación de migraciones')
+    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/tmp/laexclusiva-database/deployment/install.psql') -Operation 'Instalación de migraciones')
 
     $fixtureSql = @'
 \set ON_ERROR_STOP on
@@ -146,7 +146,7 @@ COMMIT;
     $fixturePath = Join-Path $runRoot 'fixture.sql'
     [System.IO.File]::WriteAllText($fixturePath, $fixtureSql, (New-Object System.Text.UTF8Encoding($false)))
     [void](Invoke-DockerChecked -Arguments @('cp',$fixturePath,($containerName + ':/tmp/fixture.sql')) -Operation 'Copia de datos ficticios')
-    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-U','postgres','-d','la_exclusiva_test','-f','/tmp/fixture.sql') -Operation 'Carga de datos ficticios')
+    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/tmp/fixture.sql') -Operation 'Carga de datos ficticios')
 
     $failedStage = 'respaldo real con pg_dump -Fc dentro del contenedor fuente'
     $script:IntegrationFixtureConfirmed = $false
@@ -191,7 +191,7 @@ WHERE c.id = 'CLI-BACKUP-FIXTURE-001' AND s.id = 'BKP_FIXTURE_SALE';
                 if ($databaseIndex -lt 0 -or $databaseIndex + 1 -ge $ArgumentList.Count) { return [pscustomobject]@{ ExitCode = 86; Output = 'Fixture de restauración sin base de destino identificable.' } }
                 $restoreContainer = [string]$ArgumentList[1]
                 $restoreDatabase = [string]$ArgumentList[$databaseIndex + 1]
-                $fixtureOutput = @(& $script:IntegrationDockerPath exec $restoreContainer psql -X -q -A -t -F '|' -v ON_ERROR_STOP=1 -U postgres -d $restoreDatabase -c $script:IntegrationFixtureValidationSql 2>&1)
+                $fixtureOutput = @(& $script:IntegrationDockerPath exec $restoreContainer psql -X -q -A -t -F '|' -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 55432 -U postgres -d $restoreDatabase -c $script:IntegrationFixtureValidationSql 2>&1)
                 $fixtureCode = [int]$LASTEXITCODE
                 $fixtureText = [string]::Join([Environment]::NewLine, @($fixtureOutput | ForEach-Object { $_.ToString() })).Trim()
                 if ($fixtureCode -ne 0 -or $fixtureText -cne $script:IntegrationExpectedFixture) {

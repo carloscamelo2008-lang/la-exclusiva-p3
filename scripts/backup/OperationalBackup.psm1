@@ -390,19 +390,19 @@ function Invoke-LaExclusivaRestoreLab {
         if (-not $ready) { throw 'El PostgreSQL temporal no quedó disponible dentro del tiempo permitido.' }
         $stage = 'comprobación de destino nuevo y restauración transaccional'
         $existsSql = "SELECT count(*) FROM pg_catalog.pg_database WHERE datname = '$LabDatabaseName';"
-        $exists = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'postgres', '-c', $existsSql) -Operation 'Comprobación de inexistencia de la base de ensayo'
+        $exists = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', 'postgres', '-c', $existsSql) -Operation 'Comprobación de inexistencia de la base de ensayo'
         if ($exists.Trim() -ne '0') { throw 'La base de restauración ya existe; no se modifica ni se elimina.' }
-        [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'createdb', '-U', 'postgres', $LabDatabaseName) -Operation 'Creación de base nueva de ensayo')
+        [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'createdb', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', $LabDatabaseName) -Operation 'Creación de base nueva de ensayo')
         $stage = 'copia e inspección del volcado'
         $dumpPath = Join-Path $backupRoot 'database.dump'
         [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('cp', $dumpPath, ($containerName + ':/tmp/backup.dump')) -Operation 'Copia del volcado al laboratorio temporal')
         $archiveList = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'pg_restore', '--list', '/tmp/backup.dump') -Operation 'Inspección del volcado dentro del laboratorio'
         if ($archiveList -notmatch 'pg_restore|TOC Entries|Dumped from database') { throw 'El volcado no tiene entradas restaurables.' }
-        $restoreArgs = @('exec', $containerName, 'pg_restore', '--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', '-U', 'postgres', '-d', $LabDatabaseName, '/tmp/backup.dump')
+        $restoreArgs = @('exec', $containerName, 'pg_restore', '--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '/tmp/backup.dump')
         $stage = 'restauración PostgreSQL transaccional'
         [void](Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList $restoreArgs -Operation 'Restauración de prueba')
         $stage = 'comparación de esquema, conteos y referencias restauradas'
-        $versionOutput = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', $LabDatabaseName, '-c', 'SELECT version FROM public.schema_migration ORDER BY version;') -Operation 'Validación de migraciones restauradas'
+        $versionOutput = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', 'SELECT version FROM public.schema_migration ORDER BY version;') -Operation 'Validación de migraciones restauradas'
         $restoredVersions = @($versionOutput -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
         if (($restoredVersions -join ',') -cne (@($manifest.schemaVersions) -join ',')) { throw 'Las versiones restauradas no coinciden con el manifiesto.' }
         if ($restoredVersions -notcontains 'V115') { throw 'El esquema restaurado no alcanza V115.' }
@@ -411,7 +411,7 @@ function Invoke-LaExclusivaRestoreLab {
             if ($entry.table -notmatch '^public\.[A-Za-z_][A-Za-z0-9_$]*$') { throw 'El manifiesto contiene un nombre de tabla no permitido.' }
             $tableName = $entry.table.Substring('public.'.Length)
             $query = "SET TIME ZONE 'UTC'; SET DateStyle TO 'ISO, YMD'; SELECT count(*)::text || '|' || COALESCE(bit_xor(hashtextextended(to_jsonb(row_data)::text, 0)), 0)::text || '|' || COALESCE(sum(hashtextextended(to_jsonb(row_data)::text, 1)::numeric), 0)::text FROM public.`"$($tableName.Replace('"', '""'))`" AS row_data;"
-            $count = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', $LabDatabaseName, '-c', $query) -Operation 'Validación de conteos restaurados'
+            $count = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', $query) -Operation 'Validación de conteos restaurados'
             $parts = $count.Trim().Split('|')
             if ($parts.Count -ne 3 -or [long]$parts[0] -ne [long]$entry.rows -or
                 ($parts[1] + '|' + $parts[2]) -cne [string]$entry.contentFingerprint) {
@@ -419,7 +419,7 @@ function Invoke-LaExclusivaRestoreLab {
             }
             $tableChecks.Add([pscustomobject]@{ table = $entry.table; rows = [long]$entry.rows; status = 'coincide' })
         }
-        $imageReferences = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', $LabDatabaseName, '-c', 'SELECT image_filename FROM public.beer_product WHERE image_filename IS NOT NULL ORDER BY image_filename;') -Operation 'Validación de referencias de fotografías restauradas'
+        $imageReferences = Invoke-BackupCheckedCommand -FilePath $docker -ArgumentList @('exec', $containerName, 'psql', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-d', $LabDatabaseName, '-c', 'SELECT image_filename FROM public.beer_product WHERE image_filename IS NOT NULL ORDER BY image_filename;') -Operation 'Validación de referencias de fotografías restauradas'
         $restoredImages = @($imageReferences -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
         if (($restoredImages -join ',') -cne (@($manifest.referencedProductImages) -join ',')) { throw 'Las referencias de fotografía restauradas no coinciden con el manifiesto.' }
         foreach ($filename in $restoredImages) {

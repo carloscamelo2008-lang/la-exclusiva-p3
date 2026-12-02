@@ -334,6 +334,16 @@ try {
         $runCall = @($script:State.DockerCalls | Where-Object { $_[0] -eq 'run' })[0]
         Assert-True ($runCall -contains '--network' -and $runCall -contains 'none') 'La red del clúster es none'
         Assert-True ($runCall -notcontains '-p' -and $runCall -notcontains '--publish') 'No publica puertos'
+        $databaseClientCalls = @($script:State.DockerCalls | Where-Object {
+            $_[0] -eq 'exec' -and ($_[2] -in @('psql','createdb') -or ($_[2] -eq 'pg_restore' -and $_ -contains '--single-transaction'))
+        })
+        Assert-True ($databaseClientCalls.Count -ge 5) 'Se consultan la base y tablas restauradas mediante el endpoint del laboratorio'
+        foreach ($databaseClientCall in $databaseClientCalls) {
+            $hostIndex = [Array]::IndexOf($databaseClientCall, '-h')
+            $portIndex = [Array]::IndexOf($databaseClientCall, '-p')
+            Assert-True ($hostIndex -ge 0 -and $hostIndex + 1 -lt $databaseClientCall.Count -and $databaseClientCall[$hostIndex + 1] -eq '127.0.0.1') 'El cliente PostgreSQL usa el host loopback del contenedor'
+            Assert-True ($portIndex -ge 0 -and $portIndex + 1 -lt $databaseClientCall.Count -and $databaseClientCall[$portIndex + 1] -eq '55432') 'El cliente PostgreSQL usa el puerto aislado del contenedor'
+        }
         $restoreCall = @($script:State.DockerCalls | Where-Object { $_ -contains '--single-transaction' })[0]
         foreach ($safe in @('--no-owner','--no-privileges','--exit-on-error','--single-transaction')) { Assert-True ($restoreCall -contains $safe) ('Falta opción segura ' + $safe) }
         foreach ($unsafe in @('--clean','--create','dropdb')) { Assert-True ($restoreCall -notcontains $unsafe) ('No debe usar opción destructiva ' + $unsafe) }
