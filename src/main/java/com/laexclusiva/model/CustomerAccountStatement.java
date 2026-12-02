@@ -38,16 +38,20 @@ public record CustomerAccountStatement(String customerId, String customerName, I
             BigDecimal paid = sale.calculateTotalPaid();
             BigDecimal pending = total.subtract(paid);
             List<CreditSaleLine> items = sale.getLines().stream()
-                    .map(line -> new CreditSaleLine(line.getHistoricalProductName(), line.getQuantity(),
-                            line.getPresentation().code(), line.getUnitPrice(), line.getSubtotal()))
+                    .map(line -> new CreditSaleLine(line.getProductId(), line.getHistoricalProductName(),
+                            line.getQuantity(), line.getPresentation().code(), line.getUnitPrice(), line.getSubtotal()))
                     .toList();
             return new CreditSale(sale.getId(), sale.getCreatedAt(), total, paid, pending,
                     pending.signum() == 0 ? Status.PAID : Status.OPEN, sale.getPayments(), items);
         }
     }
 
-    /** Detalle histórico. productName es null cuando la fuente no guardó el nombre al vender. */
-    public record CreditSaleLine(String productName, int quantity, String presentation,
+    /**
+     * Detalle histórico con el identificador del producto siempre presente. El nombre es el
+     * capturado al vender. En una línea legada sin snapshot, historicalProductName es null y
+     * el nombre actual del catálogo no se atribuye a esa venta.
+     */
+    public record CreditSaleLine(String productId, String historicalProductName, int quantity, String presentation,
                                  BigDecimal unitPrice, BigDecimal subtotal) {
     }
 

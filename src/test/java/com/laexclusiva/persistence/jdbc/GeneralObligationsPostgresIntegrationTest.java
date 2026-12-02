@@ -5,7 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.laexclusiva.model.BeerProduct;
+import com.laexclusiva.model.ContainerType;
 import com.laexclusiva.model.Customer;
+import com.laexclusiva.model.Sale;
+import com.laexclusiva.model.SaleLine;
+import com.laexclusiva.model.SalePresentation;
+import com.laexclusiva.model.Seller;
 import com.laexclusiva.model.CustomerAccountStatement;
 import com.laexclusiva.model.CustomerAccountStatement.CreditSaleLine;
 import com.laexclusiva.model.GeneralDebtMovement;
@@ -60,8 +66,12 @@ class GeneralObligationsPostgresIntegrationTest {
         provider = new JdbcConnectionProvider(DatabaseConfig.fromTestEnvironment());
         assumeTrue(scalar("""
                 SELECT CASE WHEN current_database() = 'la_exclusiva_test'
-                    AND to_regclass('public.customer_general_obligation') IS NOT NULL THEN 1 ELSE 0 END
-                """).intValueExact() == 1, "La base de pruebas requiere V115.");
+                    AND to_regclass('public.customer_general_obligation') IS NOT NULL
+                    AND EXISTS (SELECT FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'sale_line'
+                          AND column_name = 'historical_product_name')
+                    THEN 1 ELSE 0 END
+                """).intValueExact() == 1, "La base de pruebas requiere V116.");
         transactions = new JdbcTransactionManager(provider);
         var customers = new CustomerRepositoryJdbc(provider);
         var balances = new CustomerBalanceAdjusterJdbc(provider);
@@ -324,6 +334,17 @@ class GeneralObligationsPostgresIntegrationTest {
         var sales = new SaleRepositoryJdbc(provider, transactions);
         var reader = new CustomerAccountStatementService(new CustomerService(new CustomerRepositoryJdbc(provider)),
                 sales::findCreditSalesByCustomer, service, authorization, transactions, Clock.systemUTC());
+        var product = new BeerProduct(prefix, "Producto prueba", 330, 24, ContainerType.NON_RETURNABLE_CAN, null);
+        product.definePrice(SalePresentation.HALF_BASKET, money("20.00"));
+        var newLine = new SaleLine(product, SalePresentation.HALF_BASKET, 2);
+        var buyer = new CustomerRepositoryJdbc(provider).findById(customer);
+        var newSale = new Sale(java.time.LocalDateTime.of(2026, 1, 3, 0, 0),
+                new Seller(sellerId(), "Vendedor prueba", "3001", "Calle"), buyer,
+                java.util.List.of(newLine), BigDecimal.ZERO);
+        transactions.inTransaction(() -> {
+            sales.save(newSale);
+            new CustomerBalanceAdjusterJdbc(provider).increaseBalance(customer, newLine.getSubtotal());
+        });
         var before = reader.generateForCustomer(session, customer).creditSales().get(0).items();
         assertEquals(expectedStatementItems(), before);
 
@@ -335,16 +356,20 @@ class GeneralObligationsPostgresIntegrationTest {
                     """, prefix);
         });
 
-        var after = reader.generateForCustomer(session, customer).creditSales().get(0);
+        var afterSales = reader.generateForCustomer(session, customer).creditSales();
+        var fresh = afterSales.stream().filter(sale -> sale.saleId().equals(newSale.getId())).findFirst().orElseThrow();
+        assertEquals(java.util.List.of(new CreditSaleLine(prefix, "Producto prueba", 2, "HALF_BASKET",
+                money("20.00"), money("40.00"))), fresh.items());
+        var after = afterSales.get(0);
         assertEquals(before, after.items());
         assertEquals(2, after.payments().size());
         assertEquals(money("85.00"), after.pendingBalance());
     }
 
-    private static java.util.List<CreditSaleLine> expectedStatementItems() {
+    private java.util.List<CreditSaleLine> expectedStatementItems() {
         return java.util.List.of(
-                new CreditSaleLine(null, 2, "HALF_BASKET", money("20.00"), money("40.00")),
-                new CreditSaleLine(null, 1, "UNIT", money("60.00"), money("60.00")));
+                new CreditSaleLine(prefix, null, 2, "HALF_BASKET", money("20.00"), money("40.00")),
+                new CreditSaleLine(prefix, null, 1, "UNIT", money("60.00"), money("60.00")));
     }
 
     private void seedStatementSales() {

@@ -77,6 +77,13 @@ public final class SaleLine {
      */
     public static SaleLine reconstitute(BeerProduct product, SalePresentation presentation, int quantity,
                                         BigDecimal unitPrice, int unitsPerBasketSnapshot) {
+        return reconstitute(product, presentation, quantity, unitPrice, unitsPerBasketSnapshot, null);
+    }
+
+    /** Reconstruye la línea con el nombre persistido, que puede ser null en ventas legadas. */
+    public static SaleLine reconstitute(BeerProduct product, SalePresentation presentation, int quantity,
+                                        BigDecimal unitPrice, int unitsPerBasketSnapshot,
+                                        String historicalProductName) {
         if (product == null || presentation == null || unitPrice == null) {
             throw new IllegalArgumentException("El producto, la presentación y el precio histórico son obligatorios.");
         }
@@ -89,7 +96,7 @@ public final class SaleLine {
         if (unitsPerBasketSnapshot <= 0 || unitsPerBasketSnapshot % 2 != 0) {
             throw new IllegalArgumentException("La capacidad histórica de canasta debe ser positiva y par.");
         }
-        return new SaleLine(product, null, presentation, quantity, unitPrice, unitsPerBasketSnapshot);
+        return new SaleLine(product, historicalProductName, presentation, quantity, unitPrice, unitsPerBasketSnapshot);
     }
 
     /**
@@ -108,6 +115,10 @@ public final class SaleLine {
      */
     public BeerProduct getProduct() {
         return product.copy();
+    }
+
+    public String getProductId() {
+        return product.getId();
     }
 
     /** Devuelve el nombre al vender, o null si la fuente persistida no lo conserva. */
