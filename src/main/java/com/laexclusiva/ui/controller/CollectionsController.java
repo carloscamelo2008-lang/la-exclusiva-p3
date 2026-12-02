@@ -329,20 +329,26 @@ public final class CollectionsController {
             attempt = recovery.begin(customer.getId(), FollowupRecoveryContext.Operation.SAVE_PROFILE,
                     new FollowupRecoveryContext.ProfileIntent(requested.channel(), requested.consent(),
                             requested.reminders(), requested.commitment(), requested.note()));
-            authorization.execute(session, Permission.MANAGE_COLLECTION,
-                    () -> assistant.saveProfile(session, customer.getId(), null,
-                            requested.channel(), requested.consent(), requested.reminders(),
-                            requested.commitment(), requested.note()));
-        } catch (IllegalArgumentException | SecurityException rejected) {
+            authorization.execute(session, Permission.MANAGE_COLLECTION, () -> { });
+        } catch (RuntimeException beforeSubmission) {
+            // No se invocó saveProfile: retirar solo el aviso creado para este intento local.
             recovery.confirmed(attempt);
             recovery.validate();
-            messageLabel.setText("Seguimiento rechazado. " + UiErrorMessages.safeMessage(rejected));
-            if (rejected instanceof SecurityException) clearProfile(QueryState.STALE, "Consulta desactualizada: revise la sesión.");
+            messageLabel.setText("Seguimiento rechazado. " + UiErrorMessages.safeMessage(beforeSubmission));
+            if (beforeSubmission instanceof SecurityException) clearProfile(QueryState.STALE, "Consulta desactualizada: revise la sesión.");
             return;
-        } catch (RuntimeException failure) {
+        }
+        try {
+            // saveProfile revalida por sí mismo la sesión. Desde aquí cualquier excepción puede ser posterior a la escritura.
+            assistant.saveProfile(session, customer.getId(), null,
+                    requested.channel(), requested.consent(), requested.reminders(),
+                    requested.commitment(), requested.note());
+        } catch (RuntimeException unconfirmedResult) {
+            // No inferir rollback por IllegalArgumentException/SecurityException. El contexto comprueba
+            // por separado la revocación o cambio de identidad y conserva avisos si la consulta falla.
             recovery.uncertain(attempt);
             clearProfile(QueryState.STALE, "Resultado incierto: no se repetirá automáticamente.");
-            showSafeFailure("No se pudo confirmar si el seguimiento quedó guardado.", failure);
+            messageLabel.setText("Resultado incierto. No se pudo confirmar si el seguimiento quedó guardado. Revise manualmente el aviso antes de otra gestión.");
             return;
         }
 
