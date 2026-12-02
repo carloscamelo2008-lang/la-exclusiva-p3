@@ -4,6 +4,8 @@ import com.laexclusiva.model.UserAccount;
 import com.laexclusiva.model.UserRole;
 import com.laexclusiva.model.UserSession;
 import com.laexclusiva.repository.InMemoryUserRepository;
+import com.laexclusiva.repository.UserRepository;
+import com.laexclusiva.ui.ApplicationServices;
 import com.laexclusiva.security.PasswordHasher;
 import com.laexclusiva.service.AuthenticationService;
 import com.laexclusiva.service.AuthorizationService;
@@ -13,9 +15,21 @@ public final class IdentityTestFixture {
     private static final String PASSWORD = "Fixture-Identity-Password-2026";
     private static final String PASSWORD_HASH = PasswordHasher.hash(PASSWORD);
 
-    private final InMemoryUserRepository users = new InMemoryUserRepository();
-    private final AuthenticationService authentication = new AuthenticationService(users);
-    private final AuthorizationService authorization = new AuthorizationService(authentication.sessions());
+    private final UserRepository users;
+    private final AuthenticationService authentication;
+    private final AuthorizationService authorization;
+
+    public IdentityTestFixture() {
+        users = new InMemoryUserRepository();
+        authentication = new AuthenticationService(users);
+        authorization = new AuthorizationService(authentication.sessions());
+    }
+
+    public IdentityTestFixture(ApplicationServices services) {
+        users = services.identity().users();
+        authentication = services.identity().authentication();
+        authorization = services.authorization();
+    }
     private int nextUser = 1;
 
     /** Emite una sesión autenticada de prueba con el rol indicado. */
@@ -32,7 +46,7 @@ public final class IdentityTestFixture {
         return new IssuedUser(stored, session);
     }
 
-    public InMemoryUserRepository users() { return users; }
+    public InMemoryUserRepository users() { return (InMemoryUserRepository) users; }
     public AuthenticationService authentication() { return authentication; }
     public AuthorizationService authorization() { return authorization; }
 

@@ -145,6 +145,8 @@ class IdentityApplicationPostgresIntegrationTest {
             Sale sale = app.authorization().execute(purchasesSession, com.laexclusiva.model.Permission.REGISTER_SALE, () -> app.sales().registerSale(lines, registeredSellerId, customerId,
                     new BigDecimal("2000.00"), saleKey));
             saleId = sale.getId();
+            assertEquals(adminId, sale.getRegisteredByUserId());
+            assertEquals(registeredSellerId, sale.getSeller().getId());
             assertEquals(new BigDecimal("5000.00"), sale.calculateTotal());
             assertEquals(new BigDecimal("3000.00"), sale.calculateBalance());
             assertEquals(8, app.inventory().availableUnits(productId));
@@ -219,6 +221,7 @@ class IdentityApplicationPostgresIntegrationTest {
             var restartedSession = restarted.identity().authentication()
                     .createSession(adminName, adminPassword).orElseThrow();
             assertEquals(saleId, restarted.sales().findById(saleId).getId());
+            assertEquals(adminId, restarted.sales().findById(saleId).getRegisteredByUserId());
             assertEquals(32, restarted.inventory().availableUnits(productId));
             assertEquals(3, restarted.inventory().movementsOf(productId).size());
             assertEquals(order.order().id(), restarted.purchases().orders()
