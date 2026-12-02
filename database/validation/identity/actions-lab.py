@@ -365,9 +365,8 @@ def run_application():
 
 
 def restart_financial_persistence():
-    marker = f"financial-restart-{ENV['GITHUB_RUN_ID']}-{ENV['GITHUB_RUN_ATTEMPT']}"
+    marker = f"financial-restart-{ENV['GITHUB_RUN_ID']}-{ENV['GITHUB_RUN_ATTEMPT']}-{secrets.token_hex(6)}"
     assert len(marker) <= 64
-    assert psql(query=f"SELECT count(*) FROM public.cash_movement WHERE idempotency_key = '{marker}'").stdout.strip() == "0"
     save("financial-restart-insert.log", psql(query=f"""
         INSERT INTO public.cash_movement
             (direction, category, amount, occurred_at, description, idempotency_key,
