@@ -100,14 +100,18 @@ try {
     $installContent = Get-Content -LiteralPath $installPath -Raw -ErrorAction Stop
     $migrationNames = @([regex]::Matches($installContent, '(?m)^\\ir\s+\.\./migrations/([A-Za-z0-9_.-]+\.sql)\s*$') | ForEach-Object { $_.Groups[1].Value })
     if ($migrationNames.Count -ne 19) { throw 'El instalador no contiene las 19 migraciones comerciales esperadas hasta V115.' }
-    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'mkdir','-p','/tmp/laexclusiva-database/deployment','/tmp/laexclusiva-database/migrations') -Operation 'Preparación de migraciones')
-    [void](Invoke-DockerChecked -Arguments @('cp',$installPath,($containerName + ':/tmp/laexclusiva-database/deployment/install.psql')) -Operation 'Copia del instalador comercial')
+    $labInstallContent = $installContent
     foreach ($migrationName in $migrationNames) {
+        $labInstallContent = $labInstallContent.Replace('\ir ../migrations/' + $migrationName, '\i /tmp/' + $migrationName)
         $migrationPath = Join-Path (Join-Path $repoRoot 'database/migrations') $migrationName
         if (-not (Test-Path -LiteralPath $migrationPath -PathType Leaf)) { throw ('Falta la migración declarada por el instalador: ' + $migrationName) }
-        [void](Invoke-DockerChecked -Arguments @('cp',$migrationPath,($containerName + ':/tmp/laexclusiva-database/migrations/' + $migrationName)) -Operation ('Copia de migración ' + $migrationName))
+        [void](Invoke-DockerChecked -Arguments @('cp',$migrationPath,($containerName + ':/tmp/' + $migrationName)) -Operation ('Copia de migración ' + $migrationName))
     }
-    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/tmp/laexclusiva-database/deployment/install.psql') -Operation 'Instalación de migraciones')
+    if ($labInstallContent -match '(?m)^\\ir\s+') { throw 'No se pudieron redirigir todos los includes del instalador al laboratorio temporal.' }
+    $labInstallPath = Join-Path $runRoot 'integration-install.psql'
+    [System.IO.File]::WriteAllText($labInstallPath, $labInstallContent, (New-Object System.Text.UTF8Encoding($false)))
+    [void](Invoke-DockerChecked -Arguments @('cp',$labInstallPath,($containerName + ':/tmp/integration-install.psql')) -Operation 'Copia del instalador comercial al laboratorio')
+    [void](Invoke-DockerChecked -Arguments @('exec',$containerName,'psql','-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55432','-U','postgres','-d','la_exclusiva_test','-f','/tmp/integration-install.psql') -Operation 'Instalación de migraciones')
 
     $fixtureSql = @'
 \set ON_ERROR_STOP on
