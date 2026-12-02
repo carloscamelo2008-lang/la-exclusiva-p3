@@ -394,8 +394,7 @@ def restart_financial_persistence():
     assert after == "1|7.00", f"El movimiento sintético no sobrevivió al reinicio PostgreSQL: {after!r}"
     save("financial-restart-after.log", result.stdout)
     report["postgres_restart_persistence"] = "one synthetic cash movement survived a PostgreSQL container restart"
-    psql(query=f"DELETE FROM public.cash_movement WHERE idempotency_key = '{marker}'")
-    assert psql(query=f"SELECT count(*) FROM public.cash_movement WHERE idempotency_key = '{marker}'").stdout.strip() == "0"
+    report["postgres_restart_fixture_cleanup"] = "synthetic row is confined to the verified disposable volume removed by lab teardown"
 
 
 def run_financial_acceptance():
