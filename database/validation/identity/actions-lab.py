@@ -29,7 +29,9 @@ AUTHORIZED_BRANCHES = {
     "feature/jesus-general-obligations": "pr37-obligations",
     "feature/jesus-commercial-startup": "pr39-startup",
     "feature/jesus-consistent-account-statement": "pr40-account-statement",
+    "feature/jesus-account-statement-line-items": "pr41-line-items",
 }
+STATEMENT_PRS = {"pr40-account-statement": 40, "pr41-line-items": 41}
 event = ENV.get("GITHUB_EVENT_NAME")
 branch = ENV.get("GITHUB_HEAD_REF") if event == "pull_request" else ENV.get("GITHUB_REF_NAME")
 expected_authorization = AUTHORIZED_BRANCHES.get(branch)
@@ -50,7 +52,7 @@ if event == "pull_request":
             or (expected_authorization == "pr31-commercial" and payload["number"] != 31)
             or (expected_authorization == "pr33-reports" and payload["number"] != 33)
             or (expected_authorization == "pr37-obligations" and payload["number"] != 37)
-            or (expected_authorization == "pr40-account-statement" and (payload["number"] != 40
+            or (expected_authorization in STATEMENT_PRS and (payload["number"] != STATEMENT_PRS[expected_authorization]
                 or payload["pull_request"]["base"]["ref"] != "develop"
                 or payload["pull_request"]["base"]["repo"]["full_name"] != ENV["GITHUB_REPOSITORY"]))
             or (expected_authorization == "pr39-startup" and (payload["number"] != 39
@@ -85,11 +87,11 @@ if expected_authorization == "pr36-portfolio":
         raise SystemExit("El laboratorio requiere el Docker local del runner.")
     ENV.update(LAB_PR_NUMBER="36", LAB_VERIFIED_HEAD=checked_out,
                LAB_EVENT=event, LAB_REPOSITORY=ENV["GITHUB_REPOSITORY"])
-if expected_authorization in ("pr39-startup", "pr40-account-statement"):
-    pr_number = "40" if expected_authorization == "pr40-account-statement" else "39"
-    if pr_number == "40" and (event != "pull_request" or ENV.get("LAEXCLUSIVA_DB_URL")
+if expected_authorization == "pr39-startup" or expected_authorization in STATEMENT_PRS:
+    pr_number = str(STATEMENT_PRS.get(expected_authorization, 39))
+    if expected_authorization in STATEMENT_PRS and (event != "pull_request" or ENV.get("LAEXCLUSIVA_DB_URL")
                               or ENV.get("LAEXCLUSIVA_DB_PASSWORD")):
-        raise SystemExit("El laboratorio del PR 40 requiere un evento pull_request y credenciales efímeras.")
+        raise SystemExit(f"El laboratorio del PR {pr_number} requiere un evento pull_request y credenciales efímeras.")
     source_head = ENV.get("LAB_SOURCE_HEAD", "")
     if (event not in {"pull_request", "workflow_dispatch"}
             or not re.fullmatch(r"[0-9a-f]{40}", source_head)
@@ -240,12 +242,15 @@ def java_tests(cycle):
     assert executed == expected_suites and len(suites) == len(expected_suites), {
         "missing": sorted(expected_suites - executed), "unexpected": sorted(executed - expected_suites)}
     assert all(totals[key] == 0 for key in ("failures", "errors", "skipped")), totals
-    if expected_authorization == "pr40-account-statement":
+    if expected_authorization in STATEMENT_PRS:
         assert scenario == "application"
         obligation_report = next(file for file in suites if file.name.endswith(".GeneralObligationsPostgresIntegrationTest.xml"))
         cases = ET.parse(obligation_report).getroot().findall("testcase")
         assert any(case.get("name") == "accountStatementKeepsOneSnapshotWhileConcurrentPaymentsCommit"
                    for case in cases), "Falta la prueba de concurrencia del estado de cuenta."
+        if expected_authorization == "pr41-line-items":
+            assert any(case.get("name") == "accountStatementDoesNotReplacePersistedLineValuesWithCatalogEdits"
+                       for case in cases), "Falta la prueba de líneas históricas del estado de cuenta."
     if scenario == "commercial":
         assert totals["tests"] == 4, "Deben ejecutarse la verificación comercial y el alta inicial."
     assert code == 0 and "BUILD SUCCESS" in output.stdout
@@ -330,14 +335,15 @@ def main():
                        "V108__administrative_audit.sql", "V109__reminder_review_and_delivery_reconciliation.sql",
                        "V110__customer_phone_uniqueness.sql", "V111__customer_credit_limit.sql",
                        "V112__audit_actors_and_payment_methods.sql", "V113__retire_customer_credit_limit.sql",
-                       "V114__product_image_reference.sql", "V115__individual_general_obligations.sql")
+                       "V114__product_image_reference.sql", "V115__individual_general_obligations.sql",
+                       "V116__sale_line_historical_product_name.sql")
     application_sql = (LAB / "application.psql").read_text(encoding="utf-8")
     applied = tuple(re.findall(r"^\\ir ../../migrations/(V[^\s]+\.sql)$", application_sql, re.MULTILINE))
     assert applied == migration_names, "La secuencia SQL no coincide con las migraciones esperadas."
     report["application_migration_order"] = list(applied)
     for name in migration_names:
         report["migrations"][name] = hashlib.sha256((ROOT / "database/migrations" / name).read_bytes()).hexdigest()
-    if expected_authorization == "pr40-account-statement":
+    if expected_authorization in STATEMENT_PRS:
         run_application()
         report["completed"] = True
         return
@@ -405,7 +411,7 @@ finally:
             if report["completed"] and report.get("destroyed"):
                 application = next(c for c in report["cycles"] if c["scenario"] == "application")
                 print(f"Aplicacion: {application['suites']} suites y {application['java']['tests']} pruebas PostgreSQL.", flush=True)
-                if expected_authorization == "pr40-account-statement":
+                if expected_authorization in STATEMENT_PRS:
                     print("Laboratorio completado y destruido.", flush=True)
                 else:
                     print("Laboratorio completado y destruido; recuperación aprobada.", flush=True)

@@ -113,7 +113,7 @@ public class App extends Application {
         String message = failure instanceof VerificationException verification
                 ? switch (verification.getFailure()) {
                     case CONNECTION_FAILED -> "No se pudo conectar con PostgreSQL local. Comprueba que el servicio esté activo.";
-                    case INCOMPATIBLE_SCHEMA -> "El esquema comercial es incompatible. Comprueba que estén aplicadas las migraciones hasta V115.";
+                    case INCOMPATIBLE_SCHEMA -> "El esquema comercial es incompatible. Comprueba que estén aplicadas las migraciones hasta V116.";
                     case INSUFFICIENT_PRIVILEGES -> "El usuario de PostgreSQL no tiene los permisos mínimos requeridos.";
                 }
                 : failure instanceof IllegalArgumentException

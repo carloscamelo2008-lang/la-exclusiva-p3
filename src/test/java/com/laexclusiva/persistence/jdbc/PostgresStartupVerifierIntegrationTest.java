@@ -138,7 +138,7 @@ class PostgresStartupVerifierIntegrationTest {
     }
 
     @Test
-    void acceptsNonSuperuserWithExactMinimumGrantsThroughV115() throws SQLException {
+    void acceptsNonSuperuserWithExactMinimumGrantsThroughV116() throws SQLException {
         DatabaseConfig config = testConfig();
         try (Connection connection = new JdbcConnectionProvider(config).openConnection()) {
             useApplicationRole(connection, null);
@@ -225,6 +225,7 @@ class PostgresStartupVerifierIntegrationTest {
         expected.put("V113", "V113__retire_customer_credit_limit.sql");
         expected.put("V114", "V114__product_image_reference.sql");
         expected.put("V115", "V115__individual_general_obligations.sql");
+        expected.put("V116", "V116__sale_line_historical_product_name.sql");
         Map<String, String> installed = new LinkedHashMap<>();
         try (var statement = connection.createStatement();
              var rows = statement.executeQuery("SELECT version, script_name FROM public.schema_migration")) {

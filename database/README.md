@@ -34,7 +34,7 @@ Para las pruebas automatizadas, define `LAEXCLUSIVA_TEST_DB_URL` con la base ais
 
 ## Migraciones
 
-Las migraciones son SQL versionado, no se ejecutan automáticamente al iniciar la aplicación. El conjunto actual del repositorio incluye `V001`, `V002`, `V004` y `V100`–`V115`; los saltos de numeración son intencionales. La ruta aplicada por el laboratorio se declara en `database/validation/identity/application.psql`; los requisitos de cada versión están en sus encabezados y en el [contrato JDBC](jdbc-integration-contract.md). Antes de aplicar una migración, verifica manualmente el servidor, el nombre de base y el estado de esquema. No repitas una versión ya aplicada. Para pruebas que puedan insertar o limpiar fixtures, utiliza exclusivamente una base ficticia y aislada `la_exclusiva_test` o el laboratorio efímero de CI.
+Las migraciones son SQL versionado, no se ejecutan automáticamente al iniciar la aplicación. El conjunto actual del repositorio incluye `V001`, `V002`, `V004` y `V100`–`V116`; los saltos de numeración son intencionales. La ruta aplicada por el laboratorio se declara en `database/validation/identity/application.psql`; los requisitos de cada versión están en sus encabezados y en el [contrato JDBC](jdbc-integration-contract.md). Antes de aplicar una migración, verifica manualmente el servidor, el nombre de base y el estado de esquema. No repitas una versión ya aplicada. Para pruebas que puedan insertar o limpiar fixtures, utiliza exclusivamente una base ficticia y aislada `la_exclusiva_test` o el laboratorio efímero de CI.
 ### Instalación comercial y rol aplicativo
 
 En una base local nueva, con el esquema `public` vacío, confirma el servidor, puerto,
@@ -45,8 +45,8 @@ psql -X -h localhost -p 5432 -U rol_instalador -d la_exclusiva -f database/deplo
 ```
 
 El instalador aplica las 19 migraciones en el orden comprobado, termina en
-`V115` y registra cada versión una sola vez en `public.schema_migration`.
-Conserva el orden anterior y agrega V115 después de V114.
+`V116` y registra cada versión una sola vez en `public.schema_migration`.
+Conserva el orden anterior y agrega V115 después de V114 y V116 después de V115.
 La precondición de esquema vacío y `ON_ERROR_STOP` hacen que rechace
 bases preexistentes y se detenga ante un error. Las migraciones conservan sus
 transacciones individuales; si una falla después de otras ya confirmadas, la
@@ -129,7 +129,7 @@ aplicar esta matriz. `GRANT` agrega permisos y deja vigentes los anteriores.
 Comprueba también permisos efectivos heredados de `PUBLIC` u otras membresías.
 
 `PostgresStartupVerifier.verify()` valida la conexión, las tablas y columnas
-requeridas para el esquema V115, la presencia explícita de V113, V114 y V115 en
+requeridas para el esquema V116, la presencia explícita de V113, V114, V115 y V116 en
 `schema_migration` y los privilegios requeridos. El arranque comercial lo
 ejecuta en segundo plano antes de habilitar el login o el asistente de alta.
 El asistente solo aparece si `public.user_account` está vacía. El alta y su

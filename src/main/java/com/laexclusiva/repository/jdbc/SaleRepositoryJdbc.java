@@ -380,16 +380,17 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
         String sql = """
                 INSERT INTO sale_line
                     (sale_id, product_id, presentation_code, quantity,
-                     units_per_basket_snapshot, unit_price)
-                VALUES (?, ?, ?, ?, ?, ?)
+                     units_per_basket_snapshot, unit_price, historical_product_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, saleId);
-            statement.setString(2, line.getProduct().getId());
+            statement.setString(2, line.getProductId());
             statement.setString(3, line.getPresentation().code());
             statement.setInt(4, line.getQuantity());
             statement.setInt(5, line.getUnitsPerBasketSnapshot());
             statement.setBigDecimal(6, requireMoney(line.getUnitPrice(), "precio histórico de línea"));
+            statement.setString(7, line.getHistoricalProductName());
             requireOneRow(statement.executeUpdate(), "No se insertó una línea de venta.");
         }
     }
@@ -547,7 +548,7 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
         }
         String sql = """
                 SELECT l.sale_id, l.product_id, l.presentation_code, l.quantity,
-                       l.units_per_basket_snapshot, l.unit_price,
+                       l.units_per_basket_snapshot, l.unit_price, l.historical_product_name,
                        p.name AS product_name, p.volume_ml, p.units_per_basket,
                        p.container_type, p.container_group
                 FROM sale_line l
@@ -570,7 +571,8 @@ public final class SaleRepositoryJdbc implements SaleRepository, IdempotentSaleP
                                 resultSet.getString("presentation_code"));
                         SaleLine line = SaleLine.reconstitute(product, presentation,
                                 resultSet.getInt("quantity"), resultSet.getBigDecimal("unit_price"),
-                                resultSet.getInt("units_per_basket_snapshot"));
+                                resultSet.getInt("units_per_basket_snapshot"),
+                                resultSet.getString("historical_product_name"));
                         grouped.computeIfAbsent(saleId, ignored -> new ArrayList<>()).add(line);
                     } catch (IllegalArgumentException | NullPointerException failure) {
                         throw new JdbcPersistenceException("Una línea de venta persistida contiene datos inválidos.",

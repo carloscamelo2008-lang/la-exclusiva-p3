@@ -542,7 +542,8 @@ class SaleRepositoryJdbcTest {
             if (sql.startsWith("insert into sale_line")) {
                 lines.add(row("id", nextLineId++, "sale_id", values.get(1), "product_id", values.get(2),
                         "presentation_code", values.get(3), "quantity", values.get(4),
-                        "units_per_basket_snapshot", values.get(5), "unit_price", values.get(6)));
+                        "units_per_basket_snapshot", values.get(5), "unit_price", values.get(6),
+                        "historical_product_name", values.get(7)));
                 return 1;
             }
             if (sql.startsWith("insert into sale_payment")) {

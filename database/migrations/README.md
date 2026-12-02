@@ -1,11 +1,11 @@
-# Despliegue de V110–V115
+# Despliegue de V110–V116
 
 ## Instalación desde cero
 
 `database/deployment/install.psql` requiere un esquema `public` vacío y el rol
 dueño/instalador con permisos de DDL. Ejecuta el comando documentado en
 [PostgreSQL y JDBC](../README.md#instalación-comercial-y-rol-aplicativo).
-El orden es `V001 → V004 → V002 → V100 … V112 → V113 → V114 → V115`. El instalador
+El orden es `V001 → V004 → V002 → V100 … V112 → V113 → V114 → V115 → V116`. El instalador
 registra las 19 versiones en `public.schema_migration` tras aplicar todas
 las migraciones. `ON_ERROR_STOP` detiene la ejecución ante errores; las
 migraciones tienen transacciones individuales, por lo que un fallo puede dejar
@@ -26,7 +26,7 @@ mvn "-Dlaexclusiva.test.postgres.commercialDeployment=true" "-Dtest=PostgresStar
 El laboratorio de GitHub Actions de PR #30 y el escenario comercial autorizado
 del PR #31 aprovisionan clústeres efímeros aislados, aplican el instalador y
 exigen que las tres pruebas del verificador se ejecuten sin omisiones. El
-escenario también comprueba las 19 migraciones hasta V115. Para reproducirlo
+escenario también comprueba las 20 migraciones hasta V116. Para reproducirlo
 localmente, usa un clúster de ensayo con autenticación por contraseña (SCRAM),
 una base vacía y el mismo instalador. Dos pruebas aíslan los permisos mediante
 `SET LOCAL ROLE` y rollback.
@@ -187,3 +187,9 @@ respectivamente. Las variantes sin sesión explícita requieren un ámbito
 autorizado por la misma autoridad. El abono histórico sigue en `generalDebt().registerPayment`,
 limitado al saldo histórico disponible. Reutiliza la clave al reintentar una
 operación y genera otra para una operación nueva.
+
+## Nombre histórico del producto en líneas de venta (V116)
+
+Aplica V116 después de V115. La columna nullable `sale_line.historical_product_name`
+conserva el nombre capturado al vender. Las filas existentes quedan con `NULL` y
+conservan su `product_id`. El instalador registra V116 en `schema_migration`.

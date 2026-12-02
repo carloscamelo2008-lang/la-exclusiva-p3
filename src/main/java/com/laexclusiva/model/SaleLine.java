@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 public final class SaleLine {
 
     private final BeerProduct product;
+    private final String historicalProductName;
     private final SalePresentation presentation;
     private final int quantity;
     private final BigDecimal unitPrice;
@@ -43,15 +44,18 @@ public final class SaleLine {
         }
 
         this.product = product.copy();
+        this.historicalProductName = product.getName();
         this.presentation = presentation;
         this.quantity = quantity;
         this.unitPrice = configuredPrice;
         this.unitsPerBasketSnapshot = product.getUnitsPerBasket();
     }
 
-    private SaleLine(BeerProduct product, SalePresentation presentation, int quantity, BigDecimal unitPrice,
+    private SaleLine(BeerProduct product, String historicalProductName, SalePresentation presentation,
+                     int quantity, BigDecimal unitPrice,
                      int unitsPerBasketSnapshot) {
         this.product = product.copy();
+        this.historicalProductName = historicalProductName;
         this.presentation = presentation;
         this.quantity = quantity;
         this.unitPrice = unitPrice;
@@ -73,6 +77,13 @@ public final class SaleLine {
      */
     public static SaleLine reconstitute(BeerProduct product, SalePresentation presentation, int quantity,
                                         BigDecimal unitPrice, int unitsPerBasketSnapshot) {
+        return reconstitute(product, presentation, quantity, unitPrice, unitsPerBasketSnapshot, null);
+    }
+
+    /** Reconstruye la línea con el nombre persistido, que puede ser null en ventas legadas. */
+    public static SaleLine reconstitute(BeerProduct product, SalePresentation presentation, int quantity,
+                                        BigDecimal unitPrice, int unitsPerBasketSnapshot,
+                                        String historicalProductName) {
         if (product == null || presentation == null || unitPrice == null) {
             throw new IllegalArgumentException("El producto, la presentación y el precio histórico son obligatorios.");
         }
@@ -85,7 +96,7 @@ public final class SaleLine {
         if (unitsPerBasketSnapshot <= 0 || unitsPerBasketSnapshot % 2 != 0) {
             throw new IllegalArgumentException("La capacidad histórica de canasta debe ser positiva y par.");
         }
-        return new SaleLine(product, presentation, quantity, unitPrice, unitsPerBasketSnapshot);
+        return new SaleLine(product, historicalProductName, presentation, quantity, unitPrice, unitsPerBasketSnapshot);
     }
 
     /**
@@ -94,7 +105,7 @@ public final class SaleLine {
      * @return nueva línea con los mismos datos y el precio histórico aplicado
      */
     public SaleLine copy() {
-        return new SaleLine(product, presentation, quantity, unitPrice, unitsPerBasketSnapshot);
+        return new SaleLine(product, historicalProductName, presentation, quantity, unitPrice, unitsPerBasketSnapshot);
     }
 
     /**
@@ -104,6 +115,15 @@ public final class SaleLine {
      */
     public BeerProduct getProduct() {
         return product.copy();
+    }
+
+    public String getProductId() {
+        return product.getId();
+    }
+
+    /** Devuelve el nombre al vender, o null si la fuente persistida no lo conserva. */
+    public String getHistoricalProductName() {
+        return historicalProductName;
     }
 
     public SalePresentation getPresentation() {

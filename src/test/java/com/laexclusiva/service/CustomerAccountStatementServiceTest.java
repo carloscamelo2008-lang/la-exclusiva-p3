@@ -1,26 +1,32 @@
 package com.laexclusiva.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.laexclusiva.model.CustomerAccountStatement.CreditSale.Status;
+import com.laexclusiva.model.BeerProduct;
 import com.laexclusiva.model.Customer;
+import com.laexclusiva.model.CustomerAccountStatement.CreditSale;
+import com.laexclusiva.model.CustomerAccountStatement.CreditSale.Status;
+import com.laexclusiva.model.CustomerAccountStatement.CreditSaleLine;
 import com.laexclusiva.model.InitialCatalog;
+import com.laexclusiva.model.PaymentMethod;
+import com.laexclusiva.model.Permission;
 import com.laexclusiva.model.Sale;
 import com.laexclusiva.model.SaleLine;
 import com.laexclusiva.model.SalePayment;
-import com.laexclusiva.model.Seller;
-import com.laexclusiva.repository.InMemorySaleRepository;
-import java.time.LocalDateTime;
-import com.laexclusiva.model.PaymentMethod;
-import com.laexclusiva.model.Permission;
 import com.laexclusiva.model.SalePresentation;
+import com.laexclusiva.model.Seller;
 import com.laexclusiva.model.StockRequest;
+import com.laexclusiva.repository.InMemoryProductRepository;
+import com.laexclusiva.repository.InMemorySaleRepository;
 import com.laexclusiva.ui.ApplicationServices;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class CustomerAccountStatementServiceTest {
@@ -81,6 +87,10 @@ class CustomerAccountStatementServiceTest {
         assertEquals("Cliente prueba", statement.customerName());
         assertEquals(2, statement.creditSales().size());
         assertEquals(open.getId(), statement.creditSales().get(0).saleId());
+        var expectedItem = new CreditSaleLine(product.getId(), product.getName(), 1, "UNIT", total, total);
+        assertEquals(List.of(expectedItem), statement.creditSales().get(0).items());
+        assertEquals(List.of(expectedItem), statement.creditSales().get(1).items());
+        assertThrows(UnsupportedOperationException.class, () -> statement.creditSales().get(0).items().clear());
         assertEquals(Status.PAID, statement.creditSales().get(1).status());
         assertEquals(2, statement.historicalDebt().movements().size());
         assertEquals(1, statement.individualObligations().get(0).payments().size());
@@ -90,6 +100,41 @@ class CustomerAccountStatementServiceTest {
         assertEquals(total.add(money("30.00")), statement.summary().grandTotalPending());
         assertThrows(UnsupportedOperationException.class, () -> statement.creditSales().clear());
         assertThrows(UnsupportedOperationException.class, () -> statement.creditSales().get(0).payments().clear());
+    }
+
+    @Test
+    void projectsTheNamePriceAndPresentationCapturedBeforeCatalogChanges() {
+        class RenamableCatalog extends InMemoryProductRepository {
+            private BeerProduct renamed;
+
+            @Override
+            public Optional<BeerProduct> findById(String id) {
+                return renamed != null && renamed.getId().equals(id)
+                        ? Optional.of(renamed.copy()) : super.findById(id);
+            }
+        }
+        var catalog = new RenamableCatalog();
+        var product = InitialCatalog.create().get(0);
+        catalog.save(product);
+        var presentation = SalePresentation.HALF_BASKET;
+        var originalPrice = product.priceFor(presentation);
+        var line = new SaleLine(catalog.findById(product.getId()).orElseThrow(), presentation, 2);
+        var seller = new Seller("seller", "Vendedor", "3000000112", "Calle");
+        var customer = new Customer(CUSTOMER, "Cliente prueba", "3000000111", "Calle");
+        var sale = Sale.reconstitute("credit", LocalDateTime.of(2026, 1, 1, 0, 0),
+                seller, customer, List.of(line), List.of());
+
+        var newPrice = originalPrice.add(money("1.00"));
+        catalog.renamed = new BeerProduct(product.getId(), "Nombre nuevo", product.getVolumeMl(),
+                product.getUnitsPerBasket(), product.getContainerType(), product.getContainerGroup());
+        catalog.renamed.definePrice(presentation, newPrice);
+        var current = catalog.findById(product.getId()).orElseThrow();
+        assertEquals("Nombre nuevo", current.getName());
+        assertEquals(newPrice, current.priceFor(presentation));
+
+        var expected = new CreditSaleLine(product.getId(), product.getName(), 2, presentation.code(),
+                originalPrice, originalPrice.multiply(BigDecimal.valueOf(2)));
+        assertEquals(List.of(expected), CreditSale.from(sale).items());
     }
 
     @Test
@@ -112,6 +157,9 @@ class CustomerAccountStatementServiceTest {
 
         var credit = workflow.findCreditSalesByCustomer(CUSTOMER);
         assertEquals(List.of("partial", "legacy-paid"), credit.stream().map(Sale::getId).toList());
+        var legacyItem = CreditSale.from(credit.get(0)).items().get(0);
+        assertEquals(product.getId(), legacyItem.productId());
+        assertNull(legacyItem.historicalProductName());
         assertEquals(money("15.00"), credit.get(0).calculateBalance());
         assertEquals(money("0.00"), credit.get(1).calculateBalance());
         assertEquals(money("25.00"), credit.get(1).getPayments().get(0).getAmount());

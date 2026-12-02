@@ -5,8 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.laexclusiva.model.BeerProduct;
+import com.laexclusiva.model.ContainerType;
 import com.laexclusiva.model.Customer;
+import com.laexclusiva.model.Sale;
+import com.laexclusiva.model.SaleLine;
+import com.laexclusiva.model.SalePresentation;
+import com.laexclusiva.model.Seller;
 import com.laexclusiva.model.CustomerAccountStatement;
+import com.laexclusiva.model.CustomerAccountStatement.CreditSaleLine;
 import com.laexclusiva.model.GeneralDebtMovement;
 import com.laexclusiva.model.GeneralDebtMovementType;
 import com.laexclusiva.model.SalePayment;
@@ -59,8 +66,12 @@ class GeneralObligationsPostgresIntegrationTest {
         provider = new JdbcConnectionProvider(DatabaseConfig.fromTestEnvironment());
         assumeTrue(scalar("""
                 SELECT CASE WHEN current_database() = 'la_exclusiva_test'
-                    AND to_regclass('public.customer_general_obligation') IS NOT NULL THEN 1 ELSE 0 END
-                """).intValueExact() == 1, "La base de pruebas requiere V115.");
+                    AND to_regclass('public.customer_general_obligation') IS NOT NULL
+                    AND EXISTS (SELECT FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'sale_line'
+                          AND column_name = 'historical_product_name')
+                    THEN 1 ELSE 0 END
+                """).intValueExact() == 1, "La base de pruebas requiere V116.");
         transactions = new JdbcTransactionManager(provider);
         var customers = new CustomerRepositoryJdbc(provider);
         var balances = new CustomerBalanceAdjusterJdbc(provider);
@@ -100,6 +111,7 @@ class GeneralObligationsPostgresIntegrationTest {
                 execute("DELETE FROM sale_line WHERE sale_id IN (SELECT id FROM sale WHERE customer_id = ?)", customer);
                 execute("DELETE FROM sale WHERE customer_id = ?", customer);
                 execute("DELETE FROM seller WHERE id = ?", sellerId());
+                execute("DELETE FROM product_price WHERE product_id = ?", prefix);
                 execute("DELETE FROM beer_product WHERE id = ?", prefix);
             }
             execute("DELETE FROM public.customer WHERE id = ?", customer);
@@ -259,6 +271,7 @@ class GeneralObligationsPostgresIntegrationTest {
         var sale = statement.creditSales().get(0);
         assertEquals(prefix, sale.saleId());
         assertEquals(money("100.00"), sale.totalAmount());
+        assertEquals(expectedStatementItems(), sale.items());
         assertEquals(salePaymentCount, sale.payments().size());
         assertEquals(money(salesPending), sale.pendingBalance());
         assertEquals(money("100.00").subtract(money(salesPending)), sale.payments().stream()
@@ -315,6 +328,50 @@ class GeneralObligationsPostgresIntegrationTest {
         assertEquals(money("85.00"), statement.summary().grandTotalPending());
     }
 
+    @Test
+    void accountStatementDoesNotReplacePersistedLineValuesWithCatalogEdits() {
+        seedStatementSales();
+        var sales = new SaleRepositoryJdbc(provider, transactions);
+        var reader = new CustomerAccountStatementService(new CustomerService(new CustomerRepositoryJdbc(provider)),
+                sales::findCreditSalesByCustomer, service, authorization, transactions, Clock.systemUTC());
+        var product = new BeerProduct(prefix, "Producto prueba", 330, 24, ContainerType.NON_RETURNABLE_CAN, null);
+        product.definePrice(SalePresentation.HALF_BASKET, money("20.00"));
+        var newLine = new SaleLine(product, SalePresentation.HALF_BASKET, 2);
+        var buyer = new CustomerRepositoryJdbc(provider).findById(customer);
+        var newSale = new Sale(java.time.LocalDateTime.of(2026, 1, 3, 0, 0),
+                new Seller(sellerId(), "Vendedor prueba", "3001", "Calle"), buyer,
+                java.util.List.of(newLine), BigDecimal.ZERO);
+        transactions.inTransaction(() -> {
+            sales.save(newSale);
+            new CustomerBalanceAdjusterJdbc(provider).increaseBalance(customer, newLine.getSubtotal());
+        });
+        var before = reader.generateForCustomer(session, customer).creditSales().get(0).items();
+        assertEquals(expectedStatementItems(), before);
+
+        transactions.inTransaction(() -> {
+            execute("UPDATE beer_product SET name = 'Nuevo nombre', units_per_basket = 30 WHERE id = ?", prefix);
+            execute("""
+                    UPDATE product_price SET price = 999.00, presentation_code = 'FULL_BASKET'
+                    WHERE product_id = ? AND presentation_code = 'HALF_BASKET'
+                    """, prefix);
+        });
+
+        var afterSales = reader.generateForCustomer(session, customer).creditSales();
+        var fresh = afterSales.stream().filter(sale -> sale.saleId().equals(newSale.getId())).findFirst().orElseThrow();
+        assertEquals(java.util.List.of(new CreditSaleLine(prefix, "Producto prueba", 2, "HALF_BASKET",
+                money("20.00"), money("40.00"))), fresh.items());
+        var after = afterSales.get(0);
+        assertEquals(before, after.items());
+        assertEquals(2, after.payments().size());
+        assertEquals(money("85.00"), after.pendingBalance());
+    }
+
+    private java.util.List<CreditSaleLine> expectedStatementItems() {
+        return java.util.List.of(
+                new CreditSaleLine(prefix, null, 2, "HALF_BASKET", money("20.00"), money("40.00")),
+                new CreditSaleLine(prefix, null, 1, "UNIT", money("60.00"), money("60.00")));
+    }
+
     private void seedStatementSales() {
         transactions.inTransaction(() -> {
             execute("INSERT INTO seller (id, name, phone, address) VALUES (?, 'Vendedor prueba', '3001', 'Calle')",
@@ -323,13 +380,17 @@ class GeneralObligationsPostgresIntegrationTest {
                     INSERT INTO beer_product (id, name, volume_ml, units_per_basket, container_type)
                     VALUES (?, 'Producto prueba', 330, 24, 'NON_RETURNABLE_CAN')
                     """, prefix);
+            execute("""
+                    INSERT INTO product_price (product_id, presentation_code, price)
+                    VALUES (?, 'HALF_BASKET', 20.00)
+                    """, prefix);
             execute("INSERT INTO sale (id, created_at, seller_id, customer_id) VALUES (?, TIMESTAMP '2026-01-01', ?, ?)",
                     prefix, sellerId(), customer);
             execute("INSERT INTO sale (id, created_at, seller_id, customer_id) VALUES (?, TIMESTAMP '2026-01-01', ?, ?)",
                     prefix + "-cash", sellerId(), customer);
             execute("""
                     INSERT INTO sale_line (sale_id, product_id, presentation_code, quantity, units_per_basket_snapshot, unit_price)
-                    VALUES (?, ?, 'UNIT', 1, 24, 40.00), (?, ?, 'UNIT', 1, 24, 60.00), (?, ?, 'UNIT', 1, 24, 25.00)
+                    VALUES (?, ?, 'HALF_BASKET', 2, 24, 20.00), (?, ?, 'UNIT', 1, 24, 60.00), (?, ?, 'UNIT', 1, 24, 25.00)
                     """, prefix, prefix, prefix, prefix, prefix + "-cash", prefix);
             execute("""
                     INSERT INTO sale_payment (sale_id, amount, occurred_at, idempotency_key)

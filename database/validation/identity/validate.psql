@@ -114,6 +114,7 @@ VALUES ('IV_PRODUCT_IMAGE', 'Producto ficticio de laboratorio', 330, 24, 'NON_RE
 \ir ../../migrations/V113__retire_customer_credit_limit.sql
 \ir ../../migrations/V114__product_image_reference.sql
 \ir ../../migrations/V115__individual_general_obligations.sql
+\ir ../../migrations/V116__sale_line_historical_product_name.sql
 DO $product_image_constraint$
 DECLARE
     constraint_name TEXT;
