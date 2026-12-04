@@ -17,7 +17,7 @@
       fx:controller="com.laexclusiva.ui.controller.SalesController" stylesheets="@../css/theme.css" styleClass="workspace"><content>
 <VBox spacing="10.0" minHeight="-Infinity" styleClass="workspace">
     <padding><Insets top="14.0" right="16.0" bottom="14.0" left="16.0" /></padding>
-    <Label text="Registrar venta" style="-fx-font-size: 21px; -fx-font-weight: bold;" />
+    <Label text="Registrar venta" styleClass="page-heading" />
     <VBox spacing="10" minWidth="0" styleClass="sales-section">
     <Label text="1. Productos y carrito" styleClass="sales-section-title" />
     <ComboBox fx:id="productCombo" promptText="Producto" maxWidth="Infinity" minWidth="0" />
@@ -74,7 +74,7 @@
     </VBox>
     <VBox spacing="8" minWidth="0" styleClass="sales-section">
         <Label text="5. Confirmación" styleClass="sales-section-title" />
-        <Label fx:id="totalLabel" text="Total: $ 0,00" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+        <Label fx:id="totalLabel" text="Total: $ 0,00" styleClass="amount-emphasis" />
         <Label fx:id="initialPaymentSummaryLabel" text="Pago inicial: —" wrapText="true" />
         <Label fx:id="creditBalanceSummaryLabel" text="Saldo fiado: —" wrapText="true" />
         <Label fx:id="customerSummaryLabel" text="Cliente: Sin seleccionar" wrapText="true" />
@@ -82,10 +82,10 @@
         <Label fx:id="confirmationNoticeLabel" wrapText="true" visible="false" managed="false" styleClass="sales-notice" />
         <Button fx:id="registerSaleButton" text="Registrar venta" disable="true" onAction="#handleRegisterSale" />
     <Label fx:id="saleOperationKeyLabel" wrapText="true" text="Referencia de operación" />
-    <Label fx:id="messageLabel" wrapText="true" style="-fx-text-fill: #1f5c37;" />
+        <Label fx:id="messageLabel" wrapText="true" styleClass="operation-message" />
     </VBox>
     <FlowPane hgap="8.0" alignment="CENTER_LEFT" vgap="8">
-        <Label text="Ventas registradas" style="-fx-font-size: 17px; -fx-font-weight: bold;" />
+        <Label text="Ventas registradas" styleClass="section-title" />
         <Button fx:id="refreshHistoryButton" text="Actualizar historial" onAction="#handleRefreshHistory" />
     </FlowPane>
     <TableView fx:id="historyTable" minHeight="180" prefHeight="250" VBox.vgrow="ALWAYS">

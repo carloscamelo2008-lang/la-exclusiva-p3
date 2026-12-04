@@ -93,14 +93,12 @@ public class LoginController {
                 stage.centerOnScreen();
                 
             } else {
-                errorLabel.setStyle("-fx-text-fill: red;");
                 errorLabel.setText("Credenciales inválidas o cuenta inactiva.");
             }
         } catch (RuntimeException | IOException failure) {
             if (issuedSession != null && authenticationService != null) {
                 authenticationService.revoke(issuedSession);
             }
-            errorLabel.setStyle("-fx-text-fill: red;");
             errorLabel.setText("No fue posible iniciar sesión. Verifique sus credenciales o consulte al administrador.");
         } finally {
             if (passwordField != null) passwordField.clear();

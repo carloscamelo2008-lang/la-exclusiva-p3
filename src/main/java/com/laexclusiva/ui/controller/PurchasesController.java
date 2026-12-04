@@ -1,5 +1,6 @@
 package com.laexclusiva.ui.controller;
 
+import com.laexclusiva.ui.ThemeSupport;
 import com.laexclusiva.model.BeerProduct;
 import com.laexclusiva.model.GoodsReceipt;
 import com.laexclusiva.model.Permission;
@@ -647,13 +648,13 @@ public final class PurchasesController {
     }
     private boolean showConfirmation(String title, String summary) {
         Alert dialog = new Alert(Alert.AlertType.CONFIRMATION, "", ButtonType.OK, ButtonType.CANCEL);
+        ThemeSupport.apply(dialog);
         dialog.setTitle(title); dialog.setHeaderText(title);
         if (messageLabel.getScene() != null) dialog.initOwner(messageLabel.getScene().getWindow());
         Label text = new Label(summary); text.setWrapText(true); text.setMinWidth(0); text.setMaxWidth(Double.MAX_VALUE);
         javafx.scene.control.ScrollPane scroll = new javafx.scene.control.ScrollPane(text);
         scroll.setFitToWidth(true); scroll.setPrefViewportHeight(230); scroll.setMinWidth(0);
         dialog.getDialogPane().setContent(scroll);
-        dialog.getDialogPane().getStylesheets().add(getClass().getResource("/com/laexclusiva/ui/css/theme.css").toExternalForm());
         dialog.getDialogPane().setPrefWidth(460); dialog.getDialogPane().setMinWidth(0);
         dialog.getDialogPane().setMaxHeight(500);
         return dialog.showAndWait().filter(ButtonType.OK::equals).isPresent();

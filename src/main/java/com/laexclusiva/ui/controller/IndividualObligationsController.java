@@ -1,5 +1,6 @@
 package com.laexclusiva.ui.controller;
 
+import com.laexclusiva.ui.ThemeSupport;
 import com.laexclusiva.model.*;
 import com.laexclusiva.service.*;
 import java.math.BigDecimal;
@@ -31,6 +32,7 @@ public final class IndividualObligationsController {
     private Runnable changed = () -> { };
     private java.util.function.Predicate<String> confirmation = text -> {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, text, ButtonType.OK, ButtonType.CANCEL);
+        ThemeSupport.apply(alert);
         alert.setHeaderText("Confirmar abono dirigido");
         return alert.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
     };

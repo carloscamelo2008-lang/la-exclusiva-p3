@@ -16,7 +16,7 @@
 <ScrollPane fx:id="moduleScroll" fitToWidth="true" fitToHeight="true" minWidth="0" xmlns="http://javafx.com/javafx/17.0.2" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.laexclusiva.ui.controller.InventoryController" stylesheets="@../css/theme.css" styleClass="workspace"><content>
 <VBox spacing="10.0" minHeight="-Infinity" styleClass="workspace">
     <padding><Insets top="14.0" right="16.0" bottom="14.0" left="16.0" /></padding>
-    <Label text="Catálogo e inventario" style="-fx-font-size: 21px; -fx-font-weight: bold;" />
+    <Label text="Catálogo e inventario" styleClass="page-heading" />
     <TableView minHeight="200" prefHeight="280" fx:id="inventoryTable" styleClass="product-stock-table">
         <columns>
             <TableColumn fx:id="productPhotoColumn" text="Foto" prefWidth="84" sortable="false" />
@@ -39,7 +39,7 @@
         </VBox>
     </FlowPane>
     <VBox fx:id="productRegistrationPane" spacing="5.0">
-        <Label text="Registrar producto y precios" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+        <Label text="Registrar producto y precios" styleClass="form-heading" />
         <FlowPane hgap="6.0" vgap="8">
             <TextField fx:id="productIdField" promptText="ID del producto" prefWidth="155.0" />
             <TextField fx:id="productNameField" promptText="Nombre" prefWidth="190.0" />
@@ -64,7 +64,7 @@
     </FlowPane></HBox>
     <Label fx:id="messageLabel" wrapText="true" />
     <Button fx:id="refreshInventoryButton" text="Actualizar inventario" onAction="#handleRefreshInventory" />
-    <Label text="Movimientos de inventario" style="-fx-font-size: 17px; -fx-font-weight: bold;" />
+    <Label text="Movimientos de inventario" styleClass="section-title" />
     <TableView minHeight="160" prefHeight="200" fx:id="movementTable" VBox.vgrow="ALWAYS">
         <columns>
             <TableColumn fx:id="movementProductColumn" text="Producto" prefWidth="180.0" />

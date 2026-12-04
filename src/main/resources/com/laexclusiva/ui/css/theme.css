@@ -1,169 +1,219 @@
-/* Identidad visual compartida. Los controladores conservan sus contratos. */
+/* Tokens visuales del producto. Los controladores conservan sus contratos. */
 .root {
+    -le-navy-950: #08264b;
+    -le-navy-900: #0b315f;
+    -le-blue-800: #104b84;
+    -le-blue-700: #0e5ca6;
+    -le-blue-600: #176fc0;
+    -le-blue-500: #2781d4;
+    -le-blue-100: #e7f1fb;
+    -le-blue-050: #f3f7fc;
+    -le-gold-500: #f4c94f;
+    -le-gold-100: #fff4d3;
+    -le-ink: #172e49;
+    -le-muted: #526b86;
+    -le-border: #d6e1ed;
+    -le-success: #17583e;
+    -le-danger: #912b34;
     -fx-font-family: "Segoe UI", sans-serif;
     -fx-font-size: 13px;
-    -fx-base: #f5f8ff;
-    -fx-background: #f1f6ff;
-    -fx-accent: #0879ef;
-    -fx-focus-color: #0879ef;
-    -fx-faint-focus-color: #0879ef28;
-    -fx-text-background-color: #102b56;
+    -fx-base: white;
+    -fx-background: -le-blue-050;
+    -fx-accent: -le-blue-600;
+    -fx-focus-color: -le-blue-700;
+    -fx-faint-focus-color: #176fc026;
+    -fx-text-background-color: -le-ink;
 }
-.workspace { -fx-background-color: #f1f6ff; -fx-spacing: 14; }
-.label { -fx-text-fill: #102b56; }
+
+.workspace { -fx-background-color: -le-blue-050; -fx-spacing: 14; }
+.label { -fx-text-fill: -le-ink; }
+
+/* Acciones y campos comparten medidas, radios y estados de foco. */
 .button {
-    -fx-background-color: #086bdb;
+    -fx-background-color: -le-blue-700;
     -fx-text-fill: white;
-    -fx-background-radius: 9;
-    -fx-padding: 10 16;
+    -fx-background-radius: 10;
+    -fx-border-color: transparent;
+    -fx-border-radius: 10;
+    -fx-padding: 9 16;
     -fx-cursor: hand;
     -fx-font-weight: bold;
-    -fx-min-height: 36;
+    -fx-min-height: 38;
 }
-.button:hover { -fx-background-color: #0055b9; }
-.button:pressed { -fx-background-color: #003f91; }
-/* El azul profundo distingue el foco sobre tarjetas claras y botones dorados. */
-.button:focused { -fx-border-color: #102b56; -fx-border-width: 2; -fx-border-radius: 9; }
-.button:disabled { -fx-opacity: 0.52; -fx-cursor: default; }
-.text-field, .combo-box, .date-picker {
+.button:hover { -fx-background-color: -le-blue-800; }
+.button:pressed { -fx-background-color: -le-navy-950; }
+/* El foco azul oscuro permanece visible sobre superficies blancas y doradas. */
+.button:focused { -fx-border-color: -le-navy-950; -fx-border-width: 2; }
+.button:disabled { -fx-opacity: 0.55; -fx-cursor: default; }
+
+.text-field, .text-area, .combo-box, .date-picker {
     -fx-background-color: white;
-    -fx-background-radius: 8;
-    -fx-border-color: #c6d8ef;
-    -fx-border-radius: 8;
-    -fx-min-height: 36;
+    -fx-background-radius: 9;
+    -fx-border-color: -le-border;
+    -fx-border-radius: 9;
+    -fx-min-height: 38;
 }
-.text-field { -fx-padding: 8 10; -fx-prompt-text-fill: #60758f; }
-.text-field:focused, .combo-box:focused, .date-picker:focused { -fx-border-color: #0879ef; -fx-border-width: 2; }
-.text-field:disabled, .combo-box:disabled { -fx-opacity: 0.65; }
+.text-field, .text-area { -fx-padding: 8 10; -fx-prompt-text-fill: -le-muted; }
+.text-area .content { -fx-background-color: white; -fx-background-radius: 9; }
+.text-field:focused, .text-area:focused, .combo-box:focused, .date-picker:focused {
+    -fx-border-color: -le-blue-600; -fx-border-width: 2;
+}
+.text-field:disabled, .text-area:disabled, .combo-box:disabled, .date-picker:disabled {
+    -fx-opacity: 0.72;
+}
+.combo-box-popup .list-view { -fx-background-color: white; -fx-border-color: -le-border; }
+.combo-box-popup .list-cell:filled:selected { -fx-background-color: -le-blue-100; -fx-text-fill: -le-navy-950; }
+.check-box { -fx-text-fill: -le-ink; }
+
+/* Tablas con cabeceras nítidas y filas de lectura cómoda. */
 .table-view {
     -fx-background-color: white;
     -fx-background-radius: 12;
-    -fx-border-color: #d5e3f5;
+    -fx-border-color: -le-border;
     -fx-border-radius: 12;
     -fx-padding: 5;
-    -fx-fixed-cell-size: 36;
+    -fx-fixed-cell-size: 38;
 }
-.table-view .column-header-background { -fx-background-color: #e7f0ff; -fx-background-radius: 8 8 0 0; }
-.table-view .column-header, .table-view .filler { -fx-background-color: transparent; -fx-size: 38; }
-.table-view .column-header .label { -fx-text-fill: #103c79; -fx-font-weight: bold; -fx-alignment: CENTER_LEFT; -fx-padding: 0 8; }
-.table-row-cell { -fx-background-color: white; -fx-border-color: transparent transparent #edf2f9 transparent; }
-.table-row-cell:odd { -fx-background-color: #f7faff; }
-.table-row-cell:filled:hover { -fx-background-color: #eaf3ff; }
-.table-row-cell:filled:selected { -fx-background-color: #d0e5ff; -fx-text-background-color: #092b60; }
-.table-cell { -fx-padding: 8; }
+.table-view .column-header-background { -fx-background-color: -le-blue-100; -fx-background-radius: 8 8 0 0; }
+.table-view .column-header, .table-view .filler { -fx-background-color: transparent; -fx-size: 40; }
+.table-view .column-header .label {
+    -fx-text-fill: -le-navy-900; -fx-font-weight: bold; -fx-alignment: CENTER_LEFT; -fx-padding: 0 8;
+}
+.table-row-cell { -fx-background-color: white; -fx-border-color: transparent transparent #edf1f6 transparent; }
+.table-row-cell:odd { -fx-background-color: #f8fafc; }
+.table-row-cell:filled:hover { -fx-background-color: -le-blue-050; }
+.table-row-cell:filled:selected { -fx-background-color: #d7e9f9; -fx-text-background-color: -le-navy-950; }
+.table-cell { -fx-padding: 9 8; }
+
 .scroll-pane, .scroll-pane > .viewport { -fx-background-color: transparent; }
 .scroll-bar { -fx-background-color: transparent; }
-.scroll-bar .thumb { -fx-background-color: #b3c9e4; -fx-background-radius: 6; }
-.login-shell { -fx-background-color: linear-gradient(to bottom right, #05255d, #075fd1); }
-.login-shell .label { -fx-text-fill: white; }
-.login-title { -fx-font-size: 25; -fx-font-weight: bold; }
-.login-subtitle { -fx-font-size: 13; -fx-opacity: 0.88; }
-.login-shell .button { -fx-background-color: #ffd05b; -fx-text-fill: #082a63; }
-.login-shell .button:hover { -fx-background-color: #ffe08d; }
-/* Contraste >= 4.5:1 tanto para el texto claro como para el rojo inline heredado.
-   El controlador conserva íntegramente sus mensajes y su tratamiento de errores. */
+.scroll-bar .thumb { -fx-background-color: #afc1d4; -fx-background-radius: 7; }
+.scroll-bar .thumb:hover { -fx-background-color: #819bb7; }
+.separator .line { -fx-border-color: -le-border; }
+
+/* Diálogos y menús emergentes conservan la identidad del resto de la aplicación. */
+.dialog-pane { -fx-background-color: white; -fx-border-color: -le-border; -fx-border-radius: 12; }
+.dialog-pane .header-panel { -fx-background-color: -le-blue-050; }
+.dialog-pane .header-panel .label { -fx-text-fill: -le-navy-950; -fx-font-size: 16px; -fx-font-weight: bold; }
+.context-menu { -fx-background-color: white; -fx-border-color: -le-border; -fx-background-radius: 8; }
+
+/* Acceso: tarjeta blanca legible sobre fondo corporativo. */
+.login-shell { -fx-background-color: linear-gradient(to bottom right, -le-navy-950, -le-blue-700); }
+.login-content {
+    -fx-max-width: 360;
+    -fx-padding: 30;
+    -fx-spacing: 14;
+    -fx-background-color: white;
+    -fx-background-radius: 22;
+    -fx-effect: dropshadow(gaussian, #031a382e, 22, 0.16, 0, 8);
+}
+.login-shell .label { -fx-text-fill: -le-ink; }
+.login-title { -fx-font-size: 26; -fx-font-weight: bold; -fx-text-fill: -le-navy-950; }
+.login-subtitle { -fx-font-size: 13; -fx-text-fill: -le-muted; }
+.login-fields { -fx-max-width: 320; -fx-spacing: 8; }
+.login-shell .button { -fx-background-color: -le-gold-500; -fx-text-fill: -le-navy-950; }
+.login-shell .button:hover { -fx-background-color: #ffda72; }
+.login-shell .button:focused { -fx-border-color: -le-navy-950; -fx-border-width: 2; }
+/* El mensaje queda dentro de la tarjeta, con contraste >= 4.5:1. */
 .login-shell .login-error {
-    -fx-text-fill: #ffe2df;
-    -fx-background-color: #080c12;
+    -fx-text-fill: #8e2029;
+    -fx-background-color: #fff0f0;
+    -fx-border-color: #ecc1c4;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
     -fx-background-radius: 8;
     -fx-padding: 10 12;
     -fx-font-weight: bold;
 }
-.sidebar { -fx-background-color: linear-gradient(to bottom, #06295e, #0049aa); -fx-padding: 16 12; -fx-spacing: 5; }
-.brand { -fx-font-size: 23; -fx-font-weight: bold; -fx-text-fill: white; }
-.brand-caption { -fx-text-fill: #f7d16a; -fx-padding: 0 8 20 8; }
-.page-heading { -fx-font-size: 22; -fx-font-weight: bold; }
-.muted { -fx-text-fill: #566e8b; }
-.card { -fx-background-color: white; -fx-background-radius: 18; -fx-padding: 22; -fx-spacing: 12; -fx-effect: dropshadow(gaussian, #103b7420, 12, 0.12, 0, 3); }
+
+.brand { -fx-font-size: 20; -fx-font-weight: bold; -fx-text-fill: white; }
+.brand-caption { -fx-text-fill: -le-gold-500; -fx-padding: 0 8 20 8; }
+.page-heading { -fx-font-size: 23; -fx-font-weight: bold; -fx-text-fill: -le-navy-950; }
+.section-title { -fx-font-size: 18; -fx-font-weight: bold; -fx-text-fill: -le-navy-950; }
+.form-heading { -fx-font-size: 16; -fx-font-weight: bold; -fx-text-fill: -le-navy-900; }
+.amount-emphasis { -fx-font-size: 18; -fx-font-weight: bold; -fx-text-fill: -le-navy-950; }
+.muted { -fx-text-fill: -le-muted; }
+.card {
+    -fx-background-color: white; -fx-background-radius: 16; -fx-padding: 22; -fx-spacing: 12;
+    -fx-border-color: -le-border; -fx-border-radius: 16;
+    -fx-effect: dropshadow(gaussian, #102b5617, 14, 0.10, 0, 4);
+}
 /* Ambos extremos conservan contraste de texto blanco normal >= 4.5:1. */
-.hero { -fx-background-color: linear-gradient(to bottom right, #0346a4, #086bdb); -fx-background-radius: 20; -fx-padding: 28; -fx-spacing: 15; }
+.hero {
+    -fx-background-color: linear-gradient(to bottom right, -le-navy-900, -le-blue-700);
+    -fx-background-radius: 20; -fx-padding: 28; -fx-spacing: 15;
+}
 .hero .label { -fx-text-fill: white; }
 .hero-title { -fx-font-size: 30; -fx-font-weight: bold; }
 .hero-copy { -fx-font-size: 16; }
-.section-title { -fx-font-size: 18; -fx-font-weight: bold; }
-.quick-action { -fx-background-color: #e8f2ff; -fx-text-fill: #06499d; -fx-min-width: 160; }
-.quick-action:hover { -fx-background-color: #cee5ff; }
-.notice { -fx-text-fill: #834b0a; -fx-background-color: #fff3d7; -fx-padding: 12; -fx-background-radius: 9; }
+.quick-action {
+    -fx-background-color: -le-blue-100; -fx-text-fill: -le-navy-900;
+    -fx-border-color: transparent; -fx-min-width: 160; -fx-min-height: 40;
+}
+.quick-action:hover { -fx-background-color: #d5e7f8; }
+.notice { -fx-text-fill: #684a05; -fx-background-color: -le-gold-100; -fx-padding: 12; -fx-background-radius: 9; }
+.status-message { -fx-text-fill: -le-danger; -fx-font-weight: bold; }
+.operation-message { -fx-text-fill: -le-success; }
 
-.sidebar .label { -fx-text-fill: white; }
-
-
-/* Evita recortar la ayuda del campo sin tocar el FXML que modifica el PR #26. */
+/* Evita recortar ayudas de cartera y compras en formularios estrechos. */
 .workspace #generalDebtDescriptionField { -fx-pref-width: 230; }
-
-/* La ayuda tributaria debe caber también con las fuentes de Linux. */
 .workspace #supplierTaxId { -fx-pref-width: 210; }
 
-/* Indicadores reales de Cartera: prioridad también expresada mediante texto e icono. */
-.collection-metric { -fx-background-color: #edf4ff; -fx-background-radius: 12; -fx-padding: 12; -fx-min-height: 92; }
-.collection-count { -fx-font-size: 25; -fx-font-weight: bold; -fx-text-fill: #083477; }
+/* Indicadores reales de Cartera; el color acompaña su etiqueta e icono. */
+.collection-metric { -fx-background-color: -le-blue-100; -fx-background-radius: 12; -fx-padding: 12; -fx-min-height: 92; }
+.collection-count { -fx-font-size: 25; -fx-font-weight: bold; -fx-text-fill: -le-navy-900; }
 .collection-metric.urgent { -fx-background-color: #ffe9e6; }
 .collection-metric.urgent .collection-count { -fx-text-fill: #941e25; }
-.collection-metric.attention { -fx-background-color: #fff1ce; }
-.collection-metric.attention .collection-count { -fx-text-fill: #734a00; }
+.collection-metric.attention { -fx-background-color: -le-gold-100; }
+.collection-metric.attention .collection-count { -fx-text-fill: #684a05; }
 .collection-metric.upcoming { -fx-background-color: #e5f4ef; }
 .collection-metric.upcoming .collection-count { -fx-text-fill: #17533f; }
-.sidebar-scroll, .sidebar-scroll > .viewport { -fx-background-color: #06295e; }
 .collections-workspace .table-view { -fx-min-width: 0; }
 .collections-workspace .check-box { -fx-wrap-text: true; }
 
-/* Fotografías de producto: encuadre completo, estados legibles y foco existente del tema. */
-.photo-panel { -fx-background-color: white; -fx-padding: 16; -fx-background-radius: 14;
-    -fx-border-color: #d5e3f5; -fx-border-radius: 14; }
-.photo-heading { -fx-text-fill: #103c79; -fx-font-weight: bold; }
+/* Fotografías de producto: encuadre completo y estados legibles. */
+.photo-panel { -fx-background-color: white; -fx-padding: 16; -fx-background-radius: 14; -fx-border-color: -le-border; -fx-border-radius: 14; }
+.photo-heading { -fx-text-fill: -le-navy-900; -fx-font-weight: bold; }
 .photo-state { -fx-text-fill: #425c7c; }
-.photo-selection { -fx-padding: 8; -fx-background-color: #edf4ff; -fx-background-radius: 10; }
+.photo-selection { -fx-padding: 8; -fx-background-color: -le-blue-100; -fx-background-radius: 10; }
 .product-stock-table { -fx-fixed-cell-size: 54; }
 .product-stock-table .table-cell { -fx-alignment: center-left; }
 .product-stock-table .table-cell.photo-cell { -fx-alignment: center; }
 .photo-thumbnail { -fx-min-width: 0; }
-.photo-thumbnail-state { -fx-font-size: 10; -fx-text-fill: #304d70; -fx-alignment: center;
-    -fx-background-color: #e8f0fa; -fx-background-radius: 6; -fx-padding: 3 4; }
-.photo-large-frame { -fx-background-color: white; -fx-border-color: #e6bc53;
-    -fx-border-radius: 12; -fx-padding: 12; }
-.photo-dialog { -fx-background-color: #f2f6ff; }
+.photo-thumbnail-state { -fx-font-size: 10; -fx-text-fill: #304d70; -fx-alignment: center; -fx-background-color: #e8f0fa; -fx-background-radius: 6; -fx-padding: 3 4; }
+.photo-large-frame { -fx-background-color: white; -fx-border-color: #e6bc53; -fx-border-radius: 12; -fx-padding: 12; }
+.photo-dialog { -fx-background-color: -le-blue-050; }
 
-/* Secciones de venta; conservan los controles y el flujo comercial existente. */
-.sales-section { -fx-background-color: white; -fx-padding: 14; -fx-background-radius: 12;
-    -fx-border-color: #d5e3f5; -fx-border-radius: 12; }
-.sales-section-title { -fx-text-fill: #103c79; -fx-font-size: 16px; -fx-font-weight: bold; }
+/* Secciones de venta; su disposición y reglas siguen en los controladores actuales. */
+.sales-section { -fx-background-color: white; -fx-padding: 14; -fx-background-radius: 12; -fx-border-color: -le-border; -fx-border-radius: 12; }
+.sales-section-title { -fx-text-fill: -le-navy-900; -fx-font-size: 16px; -fx-font-weight: bold; }
 .sales-help { -fx-text-fill: #425c7c; }
-.sales-role { -fx-text-fill: #103c79; -fx-font-weight: bold; }
-.sales-notice { -fx-text-fill: #654b08; -fx-background-color: #fff6db; -fx-padding: 8;
-    -fx-background-radius: 6; }
+.sales-role { -fx-text-fill: -le-navy-900; -fx-font-weight: bold; }
+.sales-notice { -fx-text-fill: #654b08; -fx-background-color: -le-gold-100; -fx-padding: 8; -fx-background-radius: 6; }
 
-/* Cartera: saldos separados y detalle de datos existentes, sin nuevas reglas financieras. */
-.portfolio-heading { -fx-text-fill: #103c79; -fx-font-size: 16px; -fx-font-weight: bold; }
+/* Cartera separa visualmente el saldo del detalle y conserva datos existentes. */
+.portfolio-heading { -fx-text-fill: -le-navy-900; -fx-font-size: 16px; -fx-font-weight: bold; }
 .portfolio-help { -fx-text-fill: #425c7c; }
-.portfolio-summary { -fx-padding: 12; -fx-background-color: #e7f0ff; -fx-background-radius: 10;
-    -fx-border-color: #d8b55b; -fx-border-radius: 10; }
-.portfolio-detail { -fx-text-fill: #193b65; -fx-padding: 10; -fx-background-color: white;
-    -fx-background-radius: 8; }
-.portfolio-status { -fx-text-fill: #193b65; -fx-padding: 8; -fx-background-color: #fff6db;
-    -fx-background-radius: 6; }
-/* Compras guiadas: presentación de cantidades, sin valores financieros. */
-.purchase-title { -fx-font-size: 23px; -fx-font-weight: bold; -fx-text-fill: #103c79; }
-.purchase-heading { -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #103c79; }
-.purchase-help { -fx-text-fill: #425c7c; }
-.purchase-summary { -fx-background-color: #ffffff; -fx-padding: 12; -fx-background-radius: 8;
-    -fx-border-color: #d8b55b; -fx-border-radius: 8; -fx-text-fill: #193b65; }
-.purchase-message { -fx-text-fill: #193b65; -fx-background-color: #fff6db;
-    -fx-padding: 8; -fx-background-radius: 6; }
+.portfolio-summary { -fx-padding: 12; -fx-background-color: -le-blue-100; -fx-background-radius: 10; -fx-border-color: #d8b55b; -fx-border-radius: 10; }
+.portfolio-detail { -fx-text-fill: #193b65; -fx-padding: 10; -fx-background-color: white; -fx-background-radius: 8; }
+.portfolio-status { -fx-text-fill: #193b65; -fx-padding: 8; -fx-background-color: -le-gold-100; -fx-background-radius: 6; }
 
-/* Lectura clara sin habilitar los controles de escritura. */
+/* Compras guiadas: jerarquía de lectura, sin cambiar cantidades ni valores. */
+.purchase-title { -fx-font-size: 23px; -fx-font-weight: bold; -fx-text-fill: -le-navy-950; }
+.purchase-heading { -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: -le-navy-900; }
+.purchase-help { -fx-text-fill: #425c7c; }
+.purchase-summary { -fx-background-color: white; -fx-padding: 12; -fx-background-radius: 8; -fx-border-color: #d8b55b; -fx-border-radius: 8; -fx-text-fill: #193b65; }
+.purchase-message { -fx-text-fill: #193b65; -fx-background-color: -le-gold-100; -fx-padding: 8; -fx-background-radius: 6; }
 .purchase-editor:disabled .label, .purchase-editor:disabled .table-view { -fx-opacity: 1; }
 .purchase-editor:disabled .text-field:disabled, .purchase-editor:disabled .combo-box:disabled {
     -fx-opacity: 0.9; -fx-background-color: #edf2f7; -fx-text-fill: #334b65;
 }
 
-/* Seguimiento: estados de consulta independientes de los resultados de escritura. */
-.collections-workspace .followup-query { -fx-padding: 9; -fx-background-radius: 7;
-    -fx-text-fill: #193b65; -fx-background-color: #e7f0ff; }
+/* Estados de consulta: siguen diferenciados de los resultados de escritura. */
+.collections-workspace .followup-query { -fx-padding: 9; -fx-background-radius: 7; -fx-text-fill: #193b65; -fx-background-color: -le-blue-100; }
 .collections-workspace .query-updated { -fx-background-color: #e9f4ef; -fx-text-fill: #18563b; }
 .collections-workspace .query-failed { -fx-background-color: #fceceb; -fx-text-fill: #8a2925; }
-.collections-workspace .query-stale { -fx-background-color: #fff6db; -fx-text-fill: #654b08; }
+.collections-workspace .query-stale { -fx-background-color: -le-gold-100; -fx-text-fill: #654b08; }
 .collections-workspace .followup-help { -fx-text-fill: #425c7c; }
-.collections-workspace .followup-editor { -fx-padding: 12; -fx-background-color: white;
-    -fx-background-radius: 10; -fx-border-color: #d8b55b; -fx-border-radius: 10; }
-.collections-workspace .followup-editor:disabled { -fx-opacity: 1; }
-.collections-workspace .followup-editor:disabled .label { -fx-opacity: 1; }
+.collections-workspace .followup-editor { -fx-padding: 12; -fx-background-color: white; -fx-background-radius: 10; -fx-border-color: #d8b55b; -fx-border-radius: 10; }
+.collections-workspace .followup-editor:disabled, .collections-workspace .followup-editor:disabled .label { -fx-opacity: 1; }

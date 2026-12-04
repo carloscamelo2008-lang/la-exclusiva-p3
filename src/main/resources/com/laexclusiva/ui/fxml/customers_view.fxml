@@ -15,7 +15,7 @@
     <padding>
         <Insets top="20.0" right="20.0" bottom="20.0" left="20.0" />
     </padding>
-    <Label text="Clientes" style="-fx-font-size: 22px;" />
+    <Label text="Clientes" styleClass="page-heading" />
     <HBox fx:id="registrationPane" spacing="6.0"><FlowPane hgap="8" vgap="8" minWidth="0" prefWidth="0" HBox.hgrow="ALWAYS">
         <TextField fx:id="nameField" promptText="Nombre" prefWidth="160.0" />
         <TextField fx:id="phoneField" promptText="Teléfono" prefWidth="120.0" />
