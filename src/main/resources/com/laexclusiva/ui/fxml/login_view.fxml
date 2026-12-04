@@ -6,10 +6,12 @@
 <?import javafx.scene.control.PasswordField?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.layout.VBox?>
+<?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.control.ScrollPane?>
 
 <ScrollPane fx:id="moduleScroll" fitToWidth="true" fitToHeight="true" minWidth="0" xmlns="http://javafx.com/javafx/17.0.2" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.laexclusiva.ui.controller.LoginController" stylesheets="@../css/theme.css" styleClass="login-shell"><content>
-<VBox alignment="CENTER" spacing="12.0" minHeight="-Infinity" styleClass="login-content">
+<StackPane minWidth="0" minHeight="0" styleClass="login-stage">
+<children><VBox alignment="CENTER" spacing="12.0" minHeight="-Infinity" styleClass="login-content">
     <padding>
         <Insets bottom="18.0" left="28.0" right="28.0" top="18.0" />
     </padding>
@@ -17,7 +19,7 @@
     <Label styleClass="login-title" text="LA EXCLUSIVA" />
     <Label styleClass="login-subtitle" text="Gestión clara para cada operación" />
 
-    <VBox spacing="8.0" style="-fx-max-width: 300px;">
+    <VBox styleClass="login-fields">
         <Label text="Usuario" />
         <TextField fx:id="usernameField" promptText="Ingrese su usuario" accessibleText="Usuario" />
         
@@ -28,5 +30,6 @@
     <Button fx:id="loginButton" defaultButton="true" onAction="#handleLogin"  text="Iniciar sesión" prefWidth="300.0" />
 
     <Label fx:id="errorLabel" visible="${errorLabel.text != &quot;&quot;}" managed="${errorLabel.visible}" maxWidth="300" styleClass="login-error" wrapText="true" text="" />
-</VBox>
+</VBox></children>
+</StackPane>
 </content></ScrollPane>

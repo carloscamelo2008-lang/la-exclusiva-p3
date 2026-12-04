@@ -17,11 +17,11 @@
       fx:controller="com.laexclusiva.ui.controller.CashController" stylesheets="@../css/theme.css" styleClass="workspace"><content>
 <VBox spacing="10.0" minHeight="-Infinity" styleClass="workspace">
     <padding><Insets top="18.0" right="18.0" bottom="18.0" left="18.0" /></padding>
-    <Label text="Caja y cierre operativo" style="-fx-font-size: 22px; -fx-font-weight: bold;" />
+    <Label text="Caja y cierre operativo" styleClass="page-heading" />
     <Label text="Los recaudos por ventas incluyen pagos de todos los medios." wrapText="true" />
     <Label fx:id="historicalCoverageNoticeLabel"
            text="Cobertura histórica: los cobros anteriores a la activación del libro podrían no estar incluidos. No hay una fecha de cobertura verificable y no se reconstruyen cobros automáticamente. La facturación histórica se muestra por separado."
-           wrapText="true" style="-fx-text-fill: #8a4b08; -fx-font-weight: bold;" />
+           wrapText="true" styleClass="notice" />
     <FlowPane hgap="8.0" alignment="CENTER_LEFT" vgap="8">
         <DatePicker fx:id="fromDatePicker" promptText="Desde" />
         <DatePicker fx:id="throughDatePicker" promptText="Hasta" />
@@ -40,7 +40,7 @@
         <Label fx:id="netCashLabel" text="Saldo neto de caja: $ 0,00" />
     </FlowPane>
     <Label text="El saldo de caja no es utilidad. Los retiros se consultan por su categoría y no representan costo de mercancía." wrapText="true" styleClass="portfolio-help" />
-    <Label text="Registrar movimiento manual" style="-fx-font-size: 16px; -fx-font-weight: bold;" />
+    <Label text="Registrar movimiento manual" styleClass="form-heading" />
     <FlowPane hgap="8.0" vgap="8">
         <DatePicker fx:id="movementDatePicker" promptText="Fecha" />
         <ComboBox fx:id="directionCombo" prefWidth="115.0" />

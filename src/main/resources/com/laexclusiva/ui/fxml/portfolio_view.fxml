@@ -18,7 +18,7 @@
     <padding>
         <Insets top="20.0" right="20.0" bottom="20.0" left="20.0" />
     </padding>
-    <Label text="Cartera y abonos" style="-fx-font-size: 22px;" />
+    <Label text="Cartera y abonos" styleClass="page-heading" />
     <Label fx:id="portfolioSubtitle"
            text="Consulte por cliente las ventas fiadas y la deuda general, sin mezclar sus abonos." wrapText="true" />
     <Label fx:id="messageLabel" wrapText="true" styleClass="portfolio-status" />

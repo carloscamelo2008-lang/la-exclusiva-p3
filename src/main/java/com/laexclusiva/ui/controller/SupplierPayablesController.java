@@ -1,5 +1,6 @@
 package com.laexclusiva.ui.controller;
 
+import com.laexclusiva.ui.ThemeSupport;
 import com.laexclusiva.model.PaymentMethod;
 import com.laexclusiva.model.Permission;
 import com.laexclusiva.model.PurchaseOrder;
@@ -274,6 +275,7 @@ public final class SupplierPayablesController {
 
     private boolean showConfirmation(String title, String message) {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, message, ButtonType.CANCEL, ButtonType.OK);
+        ThemeSupport.apply(alert);
         alert.setTitle(title);
         alert.setHeaderText(title);
         return alert.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;

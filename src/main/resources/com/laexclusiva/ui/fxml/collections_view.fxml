@@ -36,7 +36,7 @@
                             </children>
                         </FlowPane>
                         <Label fx:id="messageLabel" wrapText="true" maxWidth="Infinity"
-                               style="-fx-text-fill: #42515c;" />
+                               styleClass="muted" />
                         <TableView fx:id="recommendationsTable" prefHeight="260.0" minHeight="200.0">
                             <columns>
                                 <TableColumn fx:id="customerIdColumn" text="ID" prefWidth="90.0" />
@@ -100,7 +100,7 @@
                                         <TableColumn fx:id="reminderAttemptColumn" text="Intento" prefWidth="280.0" />
                                     </columns>
                                 </TableView>
-                                <Label text="Auditoría administrativa reciente" style="-fx-font-weight: bold;" />
+                                <Label text="Auditoría administrativa reciente" styleClass="section-title" />
                                 <TableView fx:id="auditTable" prefHeight="150.0" minHeight="110.0">
                                     <columns>
                                         <TableColumn fx:id="auditDateColumn" text="Fecha" prefWidth="150.0" />

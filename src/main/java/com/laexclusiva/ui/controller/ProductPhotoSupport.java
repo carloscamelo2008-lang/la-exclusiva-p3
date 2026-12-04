@@ -1,5 +1,6 @@
 package com.laexclusiva.ui.controller;
 
+import com.laexclusiva.ui.ThemeSupport;
 import com.laexclusiva.model.BeerProduct;
 import com.laexclusiva.service.ProductImageStore;
 import java.io.ByteArrayInputStream;
@@ -199,11 +200,10 @@ final class ProductPhotoSupport {
             if (reference == null || image.getImage() == null) return;
             if (dialog != null && dialog.isShowing()) { dialog.getDialogPane().requestFocus(); return; }
             dialog = new Dialog<>();
+            ThemeSupport.apply(dialog);
             if (owner != null) dialog.initOwner(owner);
             dialog.setTitle("Fotografía · " + name); dialog.setHeaderText(name); dialog.setResizable(true);
             dialog.getDialogPane().setId("productPhotoDialog");
-            dialog.getDialogPane().getStylesheets().add(ProductPhotoSupport.class.getResource(
-                    "/com/laexclusiva/ui/css/theme.css").toExternalForm());
             dialog.getDialogPane().getStyleClass().add("photo-dialog");
             dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
             ((Button) dialog.getDialogPane().lookupButton(ButtonType.CLOSE)).setText("Cerrar");

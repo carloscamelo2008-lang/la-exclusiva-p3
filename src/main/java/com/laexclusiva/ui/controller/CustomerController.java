@@ -1,5 +1,6 @@
 package com.laexclusiva.ui.controller;
 
+import com.laexclusiva.ui.ThemeSupport;
 import com.laexclusiva.model.Customer;
 import com.laexclusiva.model.Permission;
 import com.laexclusiva.model.UserSession;
@@ -120,6 +121,7 @@ public class CustomerController {
         Alert warning = new Alert(Alert.AlertType.CONFIRMATION,
                 "Ya hay clientes con ese nombre:\n" + names + "\n\n¿Desea registrar otro cliente?",
                 ButtonType.CANCEL, ButtonType.OK);
+        ThemeSupport.apply(warning);
         warning.setTitle("Posibles clientes duplicados");
         warning.setHeaderText(null);
         if (customersTable.getScene() != null) warning.initOwner(customersTable.getScene().getWindow());
@@ -159,6 +161,7 @@ public class CustomerController {
             id = customer.getId();
             Alert confirmation = new Alert(Alert.AlertType.CONFIRMATION,
                     "¿Eliminar al cliente " + customer.getName() + "?", ButtonType.CANCEL, ButtonType.OK);
+            ThemeSupport.apply(confirmation);
             confirmation.setTitle("Eliminar cliente");
             confirmation.setHeaderText(null);
             if (customersTable.getScene() != null) confirmation.initOwner(customersTable.getScene().getWindow());

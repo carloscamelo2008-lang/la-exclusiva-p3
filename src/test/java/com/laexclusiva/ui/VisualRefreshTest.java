@@ -8,6 +8,7 @@ import com.laexclusiva.model.Permission;
 import com.laexclusiva.security.PasswordHasher;
 import com.laexclusiva.ui.controller.MainController;
 import com.laexclusiva.ui.controller.LoginController;
+import com.laexclusiva.ui.ThemeSupport;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +17,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import javafx.application.Platform;
+import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -24,9 +26,12 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.PasswordField;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.DialogPane;
 import javafx.scene.paint.Color;
 import javafx.scene.image.WritableImage;
 import javafx.scene.layout.BorderPane;
+import atlantafx.base.theme.PrimerLight;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,6 +45,7 @@ class VisualRefreshTest {
         try { Platform.startup(() -> { }); }
         catch (IllegalStateException alreadyStarted) { /* Toolkit compartido por la suite. */ }
         Platform.setImplicitExit(false);
+        Platform.runLater(() -> Application.setUserAgentStylesheet(new PrimerLight().getUserAgentStylesheet()));
     }
 
     @Test
@@ -56,6 +62,23 @@ class VisualRefreshTest {
                 root.layout();
                 snapshot(root, view);
             }
+            return null;
+        });
+    }
+
+    @Test
+    void confirmationDialogUsesTheSharedCommercialTheme() throws Exception {
+        onFx(() -> {
+            var pane = new DialogPane();
+            pane.setHeaderText("Revise la recepción antes de registrarla");
+            pane.setContentText("El inventario aumentará con las cantidades confirmadas. ¿Desea continuar?");
+            pane.getButtonTypes().setAll(ButtonType.CANCEL, ButtonType.OK);
+            ThemeSupport.apply(pane);
+            new Scene(pane, 500, 290);
+            pane.applyCss();
+            pane.layout();
+            assertTrue(pane.getStylesheets().stream().anyMatch(path -> path.endsWith("/theme.css")));
+            snapshot(pane, "confirmation-dialog");
             return null;
         });
     }
@@ -190,7 +213,7 @@ class VisualRefreshTest {
     }
 
     @Test
-    void loginValidationAndAuthenticationErrorsRemainReadableWithoutControllerChanges() throws Exception {
+    void loginValidationAndAuthenticationErrorsRemainReadable() throws Exception {
         onFx(() -> {
             ApplicationServices services = ApplicationServices.create("memory", Map.of());
             issue(services, UserRole.ADMINISTRATOR);
@@ -208,7 +231,7 @@ class VisualRefreshTest {
             button(loader, "loginButton").fire();
             assertEquals("Credenciales inválidas o cuenta inactiva.", error.getText());
             assertReadable(root, error);
-            assertEquals(Color.RED, error.getTextFill(), "El inline heredado se conserva y se contrasta con el fondo");
+            assertEquals(Color.web("#8e2029"), error.getTextFill(), "El tema debe aportar el color de error accesible");
             assertEquals("", ((PasswordField) loader.getNamespace().get("passwordField")).getText());
             snapshot(root, "login-error");
             ((LoginController) loader.getController()).setAuthenticationService(

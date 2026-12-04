@@ -45,6 +45,19 @@
             <version>17.0.2</version>
         </dependency>
 
+        <!-- Tema CSS compatible con JavaFX 17; conserva la base Java existente. -->
+        <dependency>
+            <groupId>io.github.mkpaz</groupId>
+            <artifactId>atlantafx-base</artifactId>
+            <version>2.0.1</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.openjfx</groupId>
+                    <artifactId>javafx-controls</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
         <!-- PDF comercial de cartera (no es factura ni documento tributario). -->
         <dependency>
             <groupId>org.apache.pdfbox</groupId>

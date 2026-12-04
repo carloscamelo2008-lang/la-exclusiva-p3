@@ -8,6 +8,7 @@ import com.laexclusiva.ui.controller.InitialAdministratorController;
 import com.laexclusiva.persistence.jdbc.PostgresStartupVerifier.VerificationException;
 import javafx.application.Application;
 import javafx.application.Platform;
+import atlantafx.base.theme.PrimerLight;
 import javafx.concurrent.Task;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -77,6 +78,7 @@ public class App extends Application {
 
     @Override
     public void start(Stage primaryStage) throws Exception {
+        Application.setUserAgentStylesheet(new PrimerLight().getUserAgentStylesheet());
         if (compositionSelectedForStartup) {
             // Las composiciones inyectadas conservan su ruta interna para pruebas.
             processInitialization();
